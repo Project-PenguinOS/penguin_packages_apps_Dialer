@@ -195,6 +195,30 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
             .createUiListener(activity.getSupportFragmentManager(), "Missed call observer");
   }
 
+  /**
+   * The bar spans the width like the Lab's, and makes room for the round search button on the
+   * tabs that show it.
+   */
+  private static void keepBarBesideSearch(View bar, View search) {
+    android.content.res.Resources res = bar.getResources();
+    int margin = res.getDimensionPixelSize(R.dimen.dialer_glass_bar_margin);
+    int besideSearch =
+        margin
+            + res.getDimensionPixelSize(R.dimen.dialer_glass_bar_height)
+            + res.getDimensionPixelSize(R.dimen.dialer_glass_bar_gap);
+    Runnable update =
+        () -> {
+          ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+          int end = search.getVisibility() == View.VISIBLE ? besideSearch : margin;
+          if (lp.getMarginEnd() != end) {
+            lp.setMarginEnd(end);
+            bar.setLayoutParams(lp);
+          }
+        };
+    update.run();
+    search.getViewTreeObserver().addOnGlobalLayoutListener(update::run);
+  }
+
   private void initLayout(Bundle savedInstanceState) {
     Drawable windowBackground = activity.getWindow().getDecorView().getBackground();
     eightbitlab.com.blurview.BlurView blurView = activity.findViewById(R.id.bottom_nav_blur_view);
@@ -299,6 +323,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
     eightbitlab.com.blurview.BlurView searchBackground =
         activity.findViewById(R.id.search_background_main);
     LiquidGlass.install(searchBackground, target, windowBackground);
+    keepBarBesideSearch(blurView, searchBackground);
     bottomNav.setBackground(null);
     activity.findViewById(R.id.bottom_gradient_shadow).setVisibility(View.GONE);
     if (glassWindows) {

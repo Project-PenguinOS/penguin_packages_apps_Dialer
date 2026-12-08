@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bottom tab bar, sized and placed like the Penguin Laboratory tab bar. -->
+<resources>
+    <dimen name="dialer_glass_bar_height">64dp</dimen>
+    <dimen name="dialer_glass_bar_margin">16dp</dimen>
+    <dimen name="dialer_glass_bar_margin_bottom">12dp</dimen>
+    <dimen name="dialer_glass_bar_gap">8dp</dimen>
+</resources>
