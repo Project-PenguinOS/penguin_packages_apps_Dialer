@@ -200,6 +200,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
     eightbitlab.com.blurview.BlurView blurView = activity.findViewById(R.id.bottom_nav_blur_view);
     eightbitlab.com.blurview.BlurTarget target = activity.findViewById(R.id.main_content_blur_target);
     boolean glassWindows = LiquidGlass.install(blurView, target, windowBackground);
+    LiquidGlass.letContentOverflow(blurView);
 
     onContactSelectedListener = new MainOnContactSelectedListener(activity);
     dialpadFragmentHostInterface = new MainDialpadFragmentHost();

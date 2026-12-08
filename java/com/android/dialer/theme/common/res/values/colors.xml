@@ -43,6 +43,9 @@
   <color name="dialer_grouped_separator">#4A3C3C43</color>
   <color name="dialer_tab_selected_fill">#1F000000</color>
   <color name="dialer_tint">@color/dialer_label_primary</color>
+  <!-- The tab bar's lens and chosen tab, and the bar without Liquid Glass -->
+  <color name="dialer_nav_accent">@android:color/system_accent1_600</color>
+  <color name="dialer_nav_plain">@android:color/system_neutral1_50</color>
   <color name="dialer_label_primary">#FF000000</color>
   <color name="dialer_label_secondary">#993C3C43</color>
   <color name="dialer_menu_background">#FFFFFFFF</color>

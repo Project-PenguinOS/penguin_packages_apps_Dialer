@@ -23,8 +23,12 @@ import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
 import android.util.AttributeSet;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -87,6 +91,15 @@ public final class BottomNavBar extends FrameLayout {
   private boolean keypadActive;
   @Nullable private Runnable onLeaveKeypad;
 
+  // The lens under the chosen tab, as in Penguin Laboratory's tab bar.
+  private GlassNavigator navigator;
+  private LinearLayout row;
+  @Nullable private View lensView;
+  private int touchSlop;
+  private float downX;
+  private boolean sliding;
+  private int overSlot = -1;
+
   public BottomNavBar(Context context, @Nullable AttributeSet attrs) {
     super(context, attrs);
   }
@@ -119,6 +132,180 @@ public final class BottomNavBar extends FrameLayout {
     keypadContent = findViewById(R.id.keypad_tab_content);
     keypadIcon = findViewById(R.id.fab);
     keypadLabel = findViewById(R.id.fab_label);
+
+    navigator = findViewById(R.id.bottom_nav_navigator);
+    row = findViewById(R.id.bottom_nav_row);
+    touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+    navigator.setListener(this::onLensFrame);
+  }
+
+  /** The tabs the lens can rest on, left to right. */
+  private List<View> slots() {
+    List<View> slots = new ArrayList<>();
+    for (int i = 0; i < row.getChildCount(); i++) {
+      View child = row.getChildAt(i);
+      if (child.getVisibility() == View.VISIBLE) {
+        slots.add(child);
+      }
+    }
+    return slots;
+  }
+
+  private float centerOf(View view) {
+    return row.getLeft() + view.getLeft() + view.getWidth() / 2f;
+  }
+
+  private void moveLens(boolean animate) {
+    if (lensView == null || lensView.getWidth() == 0) {
+      return;
+    }
+    if (animate) {
+      navigator.glideTo(centerOf(lensView));
+    } else {
+      navigator.snapTo(centerOf(lensView));
+    }
+  }
+
+  @Override
+  protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+    super.onLayout(changed, left, top, right, bottom);
+    List<View> slots = slots();
+    if (!slots.isEmpty()) {
+      navigator.setSlotWidth(slots.get(0).getWidth());
+    }
+    // First layout, rotation or a tab shown or hidden: keep the lens on its tab.
+    moveLens(false);
+  }
+
+  /** Magnifies the tabs under the lens while it is swollen. */
+  private void onLensFrame(float centerX, float swell) {
+    float zoom = navigator.isGlass() ? 0.14f : 0.06f;
+    for (View slot : slots()) {
+      float width = Math.max(slot.getWidth(), 1);
+      float near = Math.max(0f, 1f - Math.abs(centerOf(slot) - centerX) / width);
+      float scale = 1f + zoom * swell * near;
+      slot.setScaleX(scale);
+      slot.setScaleY(scale);
+    }
+  }
+
+  private int slotAt(float x) {
+    List<View> slots = slots();
+    for (int i = 0; i < slots.size(); i++) {
+      if (x < row.getLeft() + slots.get(i).getRight()) {
+        return i;
+      }
+    }
+    return slots.size() - 1;
+  }
+
+  /** Where the lens aims for a finger at [x]: a little past the end tabs at most. */
+  private float aimFor(float x) {
+    List<View> slots = slots();
+    if (slots.isEmpty()) {
+      return x;
+    }
+    float slack = slots.get(0).getWidth() * 0.2f;
+    float first = centerOf(slots.get(0)) - slack;
+    float last = centerOf(slots.get(slots.size() - 1)) + slack;
+    return Math.max(first, Math.min(last, x));
+  }
+
+  private void startSliding(float x) {
+    sliding = true;
+    getParent().requestDisallowInterceptTouchEvent(true);
+    navigator.follow(aimFor(x));
+  }
+
+  /** The tab under a released finger. */
+  private void choose(int index) {
+    List<View> slots = slots();
+    if (index < 0 || index >= slots.size()) {
+      moveLens(true);
+      return;
+    }
+    View view = slots.get(index);
+    if (view != lensView) {
+      performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+      if (view == keypadTab) {
+        keypadTab.performClick();
+      } else if (view == speedDial) {
+        onTabClicked(TabIndex.SPEED_DIAL);
+      } else if (view == callLog) {
+        onTabClicked(TabIndex.CALL_LOG);
+      } else if (view == contacts) {
+        onTabClicked(TabIndex.CONTACTS);
+      } else if (view == voicemail) {
+        onTabClicked(TabIndex.VOICEMAIL);
+      }
+    }
+    // Back onto the chosen tab, or onto the old one if nothing changed.
+    moveLens(true);
+  }
+
+  @Override
+  public boolean onInterceptTouchEvent(MotionEvent event) {
+    switch (event.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        downX = event.getX();
+        sliding = false;
+        overSlot = slotAt(downX);
+        navigator.setLensPressed(true);
+        break;
+      case MotionEvent.ACTION_MOVE:
+        if (!sliding && Math.abs(event.getX() - downX) > touchSlop) {
+          startSliding(event.getX());
+          return true;
+        }
+        break;
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+        if (!sliding) {
+          navigator.setLensPressed(false);
+        }
+        break;
+      default:
+        break;
+    }
+    return false;
+  }
+
+  @Override
+  public boolean onTouchEvent(MotionEvent event) {
+    float x = event.getX();
+    switch (event.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        downX = x;
+        sliding = false;
+        overSlot = slotAt(x);
+        navigator.setLensPressed(true);
+        return true;
+      case MotionEvent.ACTION_MOVE:
+        if (!sliding && Math.abs(x - downX) > touchSlop) {
+          startSliding(x);
+        }
+        if (sliding) {
+          navigator.follow(aimFor(x));
+          int now = slotAt(x);
+          if (now != overSlot) {
+            overSlot = now;
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+          }
+        }
+        return true;
+      case MotionEvent.ACTION_UP:
+        navigator.setLensPressed(false);
+        sliding = false;
+        choose(slotAt(x));
+        return true;
+      case MotionEvent.ACTION_CANCEL:
+        navigator.setLensPressed(false);
+        sliding = false;
+        moveLens(true);
+        return true;
+      default:
+        return super.onTouchEvent(event);
+    }
   }
 
   private void onTabClicked(@TabIndex int tab) {
@@ -143,8 +330,7 @@ public final class BottomNavBar extends FrameLayout {
       setSelected(viewForTab(selectedTab));
     }
     int color = getContext().getColor(
-        active ? R.color.dialer_label_primary : R.color.dialer_label_secondary);
-    keypadContent.setBackgroundResource(active ? R.drawable.bottom_nav_selected_capsule : 0);
+        active ? R.color.dialer_nav_accent : R.color.dialer_label_secondary);
     keypadIcon.setImageTintList(ColorStateList.valueOf(color));
     keypadLabel.setTextColor(color);
   }
@@ -177,6 +363,8 @@ public final class BottomNavBar extends FrameLayout {
     callLog.setSelected(view == callLog);
     contacts.setSelected(view == contacts);
     voicemail.setSelected(view == voicemail);
+    lensView = view;
+    moveLens(true);
   }
 
   /**

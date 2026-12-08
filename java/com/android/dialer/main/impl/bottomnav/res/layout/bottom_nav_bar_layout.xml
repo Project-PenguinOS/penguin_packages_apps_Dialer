@@ -23,9 +23,18 @@
   android:layout_width="match_parent"
   android:layout_height="wrap_content"
   android:gravity="center_vertical"
+  android:clipChildren="false"
   android:background="@drawable/bottom_nav_background_glass">
 
+  <com.android.dialer.main.impl.bottomnav.GlassNavigator
+    android:id="@+id/bottom_nav_navigator"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"/>
+
   <LinearLayout
+    android:id="@+id/bottom_nav_row"
+    android:clipChildren="false"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"

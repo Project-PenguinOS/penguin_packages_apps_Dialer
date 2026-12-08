@@ -88,7 +88,7 @@ final class BottomNavItem extends LinearLayout {
 
 
     int color = getContext().getColor(
-            selected ? R.color.dialer_label_primary : R.color.dialer_label_secondary);
+            selected ? R.color.dialer_nav_accent : R.color.dialer_label_secondary);
 
     image.setImageResource(selected ? drawableResSelected : drawableRes);
     image.setImageTintList(ColorStateList.valueOf(color));

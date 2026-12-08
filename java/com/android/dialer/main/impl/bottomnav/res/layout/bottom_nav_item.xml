@@ -29,6 +29,7 @@
 
     <View
         android:id="@+id/active_indicator"
+        android:visibility="gone"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:background="@drawable/bottom_nav_selected_capsule"/>

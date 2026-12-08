@@ -1,0 +1,69 @@
+/*
+ * Copyright (C) 2026 The PenguinOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.android.dialer.util;
+
+import android.content.Context;
+import android.provider.Settings;
+
+/**
+ * Penguin Laboratory's Liquid Glass settings for the Phone app: its own switch, and the look
+ * shared with the system and the other apps.
+ */
+public final class GlassSettings {
+
+  private static final String PLACE = "penguin_liquid_glass_place_dialer";
+
+  private GlassSettings() {}
+
+  /** Whether the Phone app draws Liquid Glass, apart from the system's switch. */
+  public static boolean isOn(Context context) {
+    return Settings.Secure.getInt(context.getContentResolver(), PLACE, 1) != 0;
+  }
+
+  private static float percent(Context context, String name, int def, int min, int max) {
+    int value =
+        Settings.Secure.getInt(context.getContentResolver(), "penguin_liquid_glass_" + name, def);
+    return Math.max(min, Math.min(max, value)) / 100f;
+  }
+
+  /** Blur strength, 0-2 of the default. */
+  public static float blur(Context context) {
+    return percent(context, "blur", 100, 0, 200);
+  }
+
+  /** -1 darkest to 1 lightest. */
+  public static float tint(Context context) {
+    return percent(context, "tint", 0, -100, 100);
+  }
+
+  /** How milky the glass is, 0-2 of the default. */
+  public static float frost(Context context) {
+    return percent(context, "frost", 100, 0, 200);
+  }
+
+  /** Rim and sheen brightness, 0-2 of the default. */
+  public static float highlight(Context context) {
+    return percent(context, "highlight", 100, 0, 200);
+  }
+
+  /** Lens bend, 1 at the default 60%. */
+  public static float refraction(Context context) {
+    return percent(context, "refraction", 60, 0, 100) / 0.6f;
+  }
+
+  /** [color] with its alpha scaled by frost, then moved towards white or black by tint. */
+  public static int tinted(Context context, int color) {
+    float frost = frost(context);
+    float tint = tint(context);
+    int a = Math.round(Math.min(255f, (color >>> 24) * frost + 64f * Math.abs(tint)));
+    int target = tint >= 0 ? 255 : 0;
+    float mix = Math.abs(tint) * 0.6f;
+    int r = Math.round(((color >> 16) & 0xff) * (1 - mix) + target * mix);
+    int g = Math.round(((color >> 8) & 0xff) * (1 - mix) + target * mix);
+    int b = Math.round((color & 0xff) * (1 - mix) + target * mix);
+    return (a << 24) | (r << 16) | (g << 8) | b;
+  }
+}

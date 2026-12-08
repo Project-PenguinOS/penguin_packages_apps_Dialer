@@ -13,6 +13,7 @@ import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.provider.Settings;
@@ -102,6 +103,16 @@ public final class LiquidGlass {
   private static Boolean available;
   private static final Set<View> applied = Collections.newSetFromMap(new WeakHashMap<>());
   private static final Set<View> lensed = Collections.newSetFromMap(new WeakHashMap<>());
+  private static final WeakHashMap<View, View> backdrops = new WeakHashMap<>();
+
+  private static final ViewOutlineProvider PILL =
+      new ViewOutlineProvider() {
+        @Override
+        public void getOutline(View v, Outline outline) {
+          outline.setRoundRect(
+              0, 0, v.getWidth(), v.getHeight(), Math.min(v.getWidth(), v.getHeight()) / 2f);
+        }
+      };
 
   private LiquidGlass() {}
 
@@ -144,6 +155,10 @@ public final class LiquidGlass {
   }
 
   public static boolean install(BlurView view, BlurTarget target, Drawable frameClear) {
+    if (!GlassSettings.isOn(view.getContext())) {
+      plain(view);
+      return false;
+    }
     if (!bends() && apply(view)) {
       return true;
     }
@@ -151,12 +166,44 @@ public final class LiquidGlass {
     return false;
   }
 
+  /** Without Liquid Glass: a solid pill, still floating over the content. */
+  private static void plain(View view) {
+    GradientDrawable pill = new GradientDrawable();
+    pill.setColor(view.getContext().getColor(R.color.dialer_nav_plain));
+    pill.setCornerRadius(Float.MAX_VALUE / 4f);
+    view.setBackground(pill);
+    view.setOutlineProvider(PILL);
+    view.setClipToOutline(false);
+  }
+
+  /**
+   * Clips only the blurred backdrop to the pill, so content such as the tab bar's swollen lens
+   * can rise past the glass's edge.
+   */
+  public static void letContentOverflow(View view) {
+    View backdrop = backdrops.get(view);
+    if (backdrop != null) {
+      backdrop.setOutlineProvider(PILL);
+      backdrop.setClipToOutline(true);
+      view.setClipToOutline(false);
+    }
+    if (view instanceof ViewGroup) {
+      ((ViewGroup) view).setClipChildren(false);
+    }
+    if (view.getParent() instanceof ViewGroup) {
+      ((ViewGroup) view.getParent()).setClipChildren(false);
+    }
+  }
+
   private static void lens(BlurView view, BlurTarget target, Drawable frameClear) {
     if (!lensed.add(view)) {
       return;
     }
     view.setBackground(null);
-    view.setForeground(new RimDrawable(view.getResources().getDisplayMetrics().density));
+    view.setForeground(
+        new RimDrawable(
+            view.getResources().getDisplayMetrics().density,
+            GlassSettings.highlight(view.getContext())));
     view.setOutlineProvider(
         new ViewOutlineProvider() {
           @Override
@@ -168,11 +215,13 @@ public final class LiquidGlass {
     view.setClipToOutline(true);
     BlurView backdrop = new BlurView(view.getContext());
     view.addView(backdrop, 0, new FrameLayout.LayoutParams(0, 0));
+    backdrops.put(view, backdrop);
+    Context context = view.getContext();
     backdrop
         .setupWith(target, 1f, false)
         .setFrameClearDrawable(frameClear)
-        .setBlurRadius(FALLBACK_BLUR_RADIUS)
-        .setOverlayColor(view.getContext().getColor(R.color.dialer_glass_tint));
+        .setBlurRadius(Math.max(0.05f, FALLBACK_BLUR_RADIUS * GlassSettings.blur(context)))
+        .setOverlayColor(GlassSettings.tinted(context, context.getColor(R.color.dialer_glass_tint)));
     view.addOnLayoutChangeListener(
         (v, l, t, r, b, ol, ot, or, ob) -> {
           int width = r - l;
@@ -201,9 +250,11 @@ public final class LiquidGlass {
       shader.setFloatUniform("size", width, height);
       shader.setFloatUniform("radius", half);
       shader.setFloatUniform("bezel", Math.min(BEZEL_DP * density, half));
-      shader.setFloatUniform("thickness", THICKNESS_DP * density);
+      Context context = backdrop.getContext();
+      shader.setFloatUniform(
+          "thickness", THICKNESS_DP * density * GlassSettings.refraction(context));
       shader.setFloatUniform("dispersion", DISPERSION);
-      shader.setFloatUniform("specular", SPECULAR);
+      shader.setFloatUniform("specular", SPECULAR * GlassSettings.highlight(context));
       backdrop.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"));
     } catch (RuntimeException e) {
       backdrop.setRenderEffect(null);
@@ -236,7 +287,8 @@ public final class LiquidGlass {
       }
       Drawable blur = (Drawable) createBlurDrawable.invoke(viewRoot);
       float density = view.getResources().getDisplayMetrics().density;
-      setBlurRadius.invoke(blur, Math.round(BLUR_RADIUS_DP * density));
+      setBlurRadius.invoke(
+          blur, Math.round(BLUR_RADIUS_DP * density * GlassSettings.blur(view.getContext())));
       setColor.invoke(blur, 0);
       setCornerRadius.invoke(blur, view.getHeight() / 2f);
       view.addOnLayoutChangeListener(
@@ -249,7 +301,11 @@ public final class LiquidGlass {
               }
             }
           });
-      view.setBackground(new LayerDrawable(new Drawable[] {blur, new RimDrawable(density)}));
+      view.setBackground(
+          new LayerDrawable(
+              new Drawable[] {
+                blur, new RimDrawable(density, GlassSettings.highlight(view.getContext()))
+              }));
       view.setElevation(0);
       view.setOutlineProvider(
           new ViewOutlineProvider() {
@@ -265,7 +321,7 @@ public final class LiquidGlass {
   }
 
   private static int white(float alpha) {
-    return (Math.round(alpha * 255f) << 24) | 0xFFFFFF;
+    return (Math.round(Math.min(1f, alpha) * 255f) << 24) | 0xFFFFFF;
   }
 
   private static final class RimDrawable extends Drawable {
@@ -274,7 +330,10 @@ public final class LiquidGlass {
     private final Path path = new Path();
     private final RectF bounds = new RectF();
 
-    RimDrawable(float density) {
+    private final float highlight;
+
+    RimDrawable(float density, float highlight) {
+      this.highlight = highlight;
       rim.setStyle(Paint.Style.STROKE);
       rim.setStrokeWidth(1.4f * density);
     }
@@ -291,7 +350,10 @@ public final class LiquidGlass {
               bounds.top,
               bounds.right,
               bounds.bottom,
-              new int[] {white(0.55f), white(0.08f), 0, white(0.05f), white(0.30f)},
+              new int[] {
+                white(0.55f * highlight), white(0.08f * highlight), 0,
+                white(0.05f * highlight), white(0.30f * highlight)
+              },
               new float[] {0f, 0.22f, 0.5f, 0.78f, 1f},
               Shader.TileMode.CLAMP));
       sheen.setShader(
@@ -300,7 +362,7 @@ public final class LiquidGlass {
               bounds.top,
               0f,
               bounds.top + bounds.height() * 0.3f,
-              white(0.05f),
+              white(0.05f * highlight),
               0,
               Shader.TileMode.CLAMP));
     }
