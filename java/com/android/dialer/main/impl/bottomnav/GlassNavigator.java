@@ -109,6 +109,17 @@ final class GlassNavigator extends View {
     setWillNotDraw(false);
   }
 
+  @Override
+  protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+    // Fill the bar without sizing it: in a wrap_content bar a plain View would take the whole
+    // height it is offered and stretch the bar over the screen. The tab row sets the height.
+    setMeasuredDimension(
+        getDefaultSize(getSuggestedMinimumWidth(), widthMeasureSpec),
+        MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+            ? MeasureSpec.getSize(heightMeasureSpec)
+            : 0);
+  }
+
   /** Re-reads the Phone app's glass switch and the shared look. */
   void readSettings() {
     Context context = getContext();
