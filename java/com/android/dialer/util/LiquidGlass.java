@@ -34,7 +34,8 @@ public final class LiquidGlass {
 
   private static final String SETTING = "penguin_liquid_glass";
   private static final float BLUR_RADIUS_DP = 4f;
-  private static final float FALLBACK_BLUR_RADIUS = 2f;
+  // Frost behind the bars at rest, as in the Penguin Lab tab bar preview.
+  private static final float LENS_BLUR_DP = 10f;
   private static final float BEZEL_DP = 32f;
   private static final float THICKNESS_DP = 30f;
   private static final float DISPERSION = 0.08f;
@@ -220,7 +221,12 @@ public final class LiquidGlass {
     backdrop
         .setupWith(target, 1f, false)
         .setFrameClearDrawable(frameClear)
-        .setBlurRadius(Math.max(0.05f, FALLBACK_BLUR_RADIUS * GlassSettings.blur(context)))
+        .setBlurRadius(
+            Math.max(
+                0.05f,
+                LENS_BLUR_DP
+                    * context.getResources().getDisplayMetrics().density
+                    * GlassSettings.blur(context)))
         .setOverlayColor(GlassSettings.tinted(context, context.getColor(R.color.dialer_glass_tint)));
     view.addOnLayoutChangeListener(
         (v, l, t, r, b, ol, ot, or, ob) -> {
