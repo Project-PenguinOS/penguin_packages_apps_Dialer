@@ -46,4 +46,17 @@
       android:defaultValue="@bool/call_log_swipe_actions_default"
       app:iconSpaceReserved="false"/>
 
+  <SwitchPreferenceCompat
+      android:key="@string/incall_background_blur_key"
+      android:title="@string/incall_background_blur_title"
+      android:summary="@string/incall_background_blur_summary"
+      android:defaultValue="false"
+      app:iconSpaceReserved="false"/>
+
+  <SwitchPreferenceCompat
+      android:key="@string/hide_saved_contact_numbers_key"
+      android:title="@string/hide_saved_contact_numbers_title"
+      android:summary="@string/hide_saved_contact_numbers_summary"
+      android:defaultValue="false"
+      app:iconSpaceReserved="false"/>
 </PreferenceScreen>

@@ -114,8 +114,9 @@
 
         <ImageButton
             android:id="@+id/search_magnifying_glass_main"
-            android:layout_width="match_parent"
+            android:layout_width="@dimen/dialer_glass_bar_height"
             android:layout_height="match_parent"
+            android:layout_gravity="start"
             android:scaleType="center"
             android:src="@drawable/quantum_ic_search_vd_theme_24"
             android:tint="@color/dialer_fab_icon_color"
@@ -123,13 +124,53 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/dialer_hint_find_contact"/>
 
+        <EditText
+            android:id="@+id/search_field_main"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginStart="@dimen/dialer_glass_bar_height"
+            android:layout_marginEnd="@dimen/dialer_glass_bar_height"
+            android:background="@null"
+            android:hint="@string/dialer_hint_find_contact"
+            android:imeOptions="actionSearch|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="textFilter|textNoSuggestions"
+            android:maxLines="1"
+            android:textColor="@color/dialer_label_primary"
+            android:textColorHint="@color/dialer_label_secondary"
+            android:textCursorDrawable="@drawable/custom_cursor"
+            android:textSize="17sp"
+            android:visibility="gone"/>
+
+        <ImageButton
+            android:id="@+id/search_close_main"
+            android:layout_width="@dimen/dialer_glass_bar_height"
+            android:layout_height="match_parent"
+            android:layout_gravity="end"
+            android:scaleType="center"
+            android:src="@drawable/quantum_ic_close_vd_theme_24"
+            android:tint="@color/dialer_fab_icon_color"
+            app:tint="@color/dialer_fab_icon_color"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@android:string/cancel"
+            android:visibility="gone"/>
+
 </eightbitlab.com.blurview.BlurView>
     <!-- Holds Dialpad fragment -->
     <FrameLayout
         android:id="@+id/dialpad_fragment_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_above="@id/dialpad_dock_space"
         android:elevation="0dp"/>
+
+    <Space
+        android:id="@+id/dialpad_dock_space"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/dialer_glass_bar_height"
+        android:layout_alignParentBottom="true"
+        android:layout_marginBottom="@dimen/dialer_glass_bar_margin_bottom"
+        android:layout_marginTop="@dimen/dialer_glass_bar_gap"/>
 
     <FrameLayout
         android:id="@+id/activity_overlay"

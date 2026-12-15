@@ -41,6 +41,7 @@ import com.android.dialer.phonenumbercache.PhoneNumberCache;
 import com.android.dialer.phonenumberutil.PhoneNumberHelper;
 import com.android.dialer.theme.base.ThemeComponent;
 import com.android.dialer.universaldialer.UniversalDialer;
+import com.android.dialer.util.CallTransport;
 import com.android.dialer.util.DialerUtils;
 
 import java.util.ArrayList;
@@ -349,6 +350,20 @@ public class PhoneCallDetailsHelper {
     }
     CharSequence label = getListLabel(details);
     CharSequence subtitle = label == null ? "" : label;
+    if (!TextUtils.isEmpty(details.namePrimary) && !TextUtils.isEmpty(details.displayNumber)
+        && !details.isBlocked && !details.isSpam
+        && details.callTypes[0] != Calls.VOICEMAIL_TYPE) {
+      subtitle = TextUtils.isEmpty(label) || TextUtils.equals(label, details.displayNumber)
+          ? details.displayNumber
+          : resources.getString(R.string.call_detail_with_transport, details.displayNumber, label);
+    }
+    int transport = CallTransport.historyLabel(details.latestCallFeatures);
+    if (transport != 0) {
+      String transportLabel = resources.getString(transport);
+      subtitle = TextUtils.isEmpty(subtitle)
+          ? transportLabel
+          : resources.getString(R.string.call_detail_with_transport, transportLabel, subtitle);
+    }
     if (callCount != null) {
       subtitle = resources.getString(R.string.call_log_item_label_and_count, subtitle, callCount);
     }

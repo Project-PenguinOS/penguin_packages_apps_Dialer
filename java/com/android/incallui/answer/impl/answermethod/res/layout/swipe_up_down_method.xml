@@ -107,6 +107,26 @@
           tools:ignore="UseAppTint"
           app:tint="@color/dialer_call_green" />
 
+      <ImageView
+          android:id="@+id/incoming_accept_chevron"
+          android:layout_width="22dp"
+          android:layout_height="10dp"
+          android:layout_gravity="top|center_horizontal"
+          android:layout_marginTop="@dimen/incoming_chevron_outset"
+          android:importantForAccessibility="no"
+          android:src="@drawable/incoming_swipe_chevron"
+          android:tint="@color/incoming_accept_chevron"/>
+
+      <ImageView
+          android:id="@+id/incoming_decline_chevron"
+          android:layout_width="22dp"
+          android:layout_height="10dp"
+          android:layout_gravity="bottom|center_horizontal"
+          android:layout_marginBottom="@dimen/incoming_chevron_outset"
+          android:importantForAccessibility="no"
+          android:rotation="180"
+          android:src="@drawable/incoming_swipe_chevron"
+          android:tint="@color/incoming_decline_chevron"/>
     </FrameLayout>
     <TextView
         android:id="@+id/incoming_swipe_to_reject_text"

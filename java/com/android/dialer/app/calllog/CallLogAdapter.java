@@ -844,6 +844,7 @@ public class CallLogAdapter extends GroupingListAdapter
     details.date = cursor.getLong(CallLogQuery.DATE);
     details.duration = cursor.getLong(CallLogQuery.DURATION);
     details.features = getCallFeatures(cursor, count);
+    details.latestCallFeatures = cursor.getInt(CallLogQuery.FEATURES);
     details.geocode = cursor.getString(CallLogQuery.GEOCODED_LOCATION);
     details.callTypes = getCallTypes(cursor, count);
 

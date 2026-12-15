@@ -51,10 +51,10 @@
     <item>#841F10</item>
   </array>
 
-  <color name="incall_background_gradient_top">#FFF8EF</color>
-  <color name="incall_background_gradient_middle">#F7CFA0</color>
-  <color name="incall_background_gradient_bottom">#F0B673</color>
-  <color name="incall_background_multiwindow">#F7CFA0</color>
+  <color name="incall_background_gradient_top">#F4F7F8</color>
+  <color name="incall_background_gradient_middle">#EAF0F2</color>
+  <color name="incall_background_gradient_bottom">#DCE6EC</color>
+  <color name="incall_background_multiwindow">#FFFFFF</color>
 
   <color name="incall_background_gradient_spam_top">#E5A30B0B</color>
   <color name="incall_background_gradient_spam_middle">#D6C01111</color>
@@ -66,7 +66,14 @@
   <color name="incall_button_icon_color_dark">@android:color/black</color>
   <color name="incall_banner_icon_color">@android:color/system_neutral1_900</color>
   <color name="incall_banner_timer_color">@android:color/system_neutral1_800</color>
-  <color name="incall_keypad_key_fill">#59FFFFFF</color>
-  <color name="incall_keypad_key_fill_pressed">#A6FFFFFF</color>
-  <color name="incall_button_glass_fill">#40FFFFFF</color>
+  <color name="incall_keypad_key_fill">#1A18394A</color>
+  <color name="incall_keypad_key_fill_pressed">#4018394A</color>
+  <color name="incall_button_glass_fill">#2118394A</color>
+  <color name="incall_primary_text">#132229</color>
+  <color name="incall_secondary_text">#41555E</color>
+  <color name="incoming_popup_glow">#D7EBEB</color>
+  <color name="incall_smoked_background_top">#121A1E</color>
+  <color name="incall_smoked_background_middle">#0E1619</color>
+  <color name="incall_smoked_background_bottom">#111918</color>
+  <color name="incall_voice_end_fill">#B6283B</color>
 </resources>

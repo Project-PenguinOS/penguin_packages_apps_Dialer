@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+  <string name="call_transport_wifi" translatable="false">VoWiFi</string>
+  <string name="call_transport_lte" translatable="false">VoLTE</string>
+  <string name="call_transport_nr" translatable="false">VoNR</string>
+  <string name="call_detail_with_transport">%1$s · %2$s</string>
+  <string name="incall_background_blur_key" translatable="false">incall_background_blur</string>
+  <string name="incall_background_blur_title">Blur call background</string>
+  <string name="incall_background_blur_summary">Use the blurred home wallpaper behind calls when unlocked.</string>
+  <string name="incoming_popup_4g" translatable="false">4G</string>
+  <string name="incoming_popup_5g" translatable="false">5G</string>
+  <string name="hide_saved_contact_numbers_key" translatable="false">hide_saved_contact_numbers</string>
+  <string name="hide_saved_contact_numbers_title">Hide saved contact numbers</string>
+  <string name="hide_saved_contact_numbers_summary">Show only the contact name on the caller screen for saved contacts</string>
+    <string name="search_calls_header">Calls</string>
+    <string name="search_no_results">No Results</string>
+    <string name="search_calls_count"><xliff:g id="name">%1$s</xliff:g> (<xliff:g id="count">%2$d</xliff:g>)</string>
+    <string name="search_calls_incoming">Incoming</string>
+    <string name="search_calls_outgoing">Outgoing</string>
+    <string name="search_calls_missed">Missed</string>
+</resources>

@@ -24,6 +24,7 @@ import android.text.TextUtils;
 import androidx.annotation.ColorInt;
 import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 
 import com.android.dialer.assisteddialing.TransformationInfo;
 import com.android.dialer.common.Assert;
@@ -84,6 +85,8 @@ public abstract class PrimaryCallState {
 
   public abstract boolean isWifi();
 
+  public abstract @StringRes int transportLabel();
+
   public abstract boolean isConference();
 
   public abstract boolean isWorkCall();
@@ -123,6 +126,7 @@ public abstract class PrimaryCallState {
         .setSessionModificationState(SessionModificationState.NO_REQUEST)
         .setDisconnectCause(new DisconnectCause(DisconnectCause.UNKNOWN))
         .setIsWifi(false)
+        .setTransportLabel(0)
         .setIsConference(false)
         .setIsWorkCall(false)
         .setIsHdAttempting(false)
@@ -166,6 +170,8 @@ public abstract class PrimaryCallState {
     public abstract Builder setCallbackNumber(String callbackNumber);
 
     public abstract Builder setIsWifi(boolean isWifi);
+
+    public abstract Builder setTransportLabel(@StringRes int label);
 
     public abstract Builder setIsConference(boolean isConference);
 

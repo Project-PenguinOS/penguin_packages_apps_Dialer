@@ -40,4 +40,7 @@
 
   <dimen name="video_call_lte_to_wifi_failed_do_not_show_text_size">16sp</dimen>
 
+  <dimen name="incall_background_blur_radius">72dp</dimen>
+  <dimen name="incall_popup_open_offset">24dp</dimen>
+  <dimen name="incall_answer_control_offset">22dp</dimen>
 </resources>

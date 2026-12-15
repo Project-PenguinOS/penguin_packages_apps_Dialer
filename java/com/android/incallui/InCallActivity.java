@@ -17,17 +17,24 @@
 
 package com.android.incallui;
 
+import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.app.ActivityManager.AppTask;
 import android.app.ActivityManager.TaskDescription;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.KeyguardManager;
+import android.app.WallpaperColors;
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.GradientDrawable.Orientation;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Trace;
 import android.telecom.Call;
@@ -40,6 +47,7 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.animation.AnimationUtils;
 import android.widget.CheckBox;
 import android.widget.Toast;
 
@@ -66,6 +74,7 @@ import com.android.dialer.preferredsim.PreferredAccountRecorder;
 import com.android.dialer.preferredsim.PreferredAccountWorker;
 import com.android.dialer.preferredsim.PreferredAccountWorker.Result;
 import com.android.dialer.preferredsim.PreferredSimComponent;
+import com.android.dialer.util.GlassSettings;
 import com.android.incallui.answer.bindings.AnswerBindings;
 import com.android.incallui.answer.protocol.AnswerScreen;
 import com.android.incallui.answer.protocol.AnswerScreenDelegate;
@@ -79,6 +88,7 @@ import com.android.incallui.call.state.DialerCallState;
 import com.android.incallui.callpending.CallPendingActivity;
 import com.android.incallui.disconnectdialog.DisconnectMessage;
 import com.android.incallui.incall.bindings.InCallBindings;
+import com.android.incallui.incall.impl.InCallFragment;
 import com.android.incallui.incall.protocol.InCallButtonUiDelegate;
 import com.android.incallui.incall.protocol.InCallButtonUiDelegateFactory;
 import com.android.incallui.incall.protocol.InCallScreen;
@@ -101,6 +111,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Version of {@link InCallActivity} that shows the new UI */
 public class InCallActivity extends TransactionSafeFragmentActivity
@@ -127,7 +138,11 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   private SupportUiListener<Result> preferredAccountWorkerResultListener;
 
   private Dialog errorDialog;
+  private final Consumer<Boolean> blurEnabledListener = enabled -> updateWindowBackgroundColor(0);
   private GradientDrawable backgroundDrawable;
+  private boolean backgroundBlur;
+  private boolean useSmokedBackground;
+  private int[] smokedBackgroundColors;
   private InCallOrientationEventListener inCallOrientationEventListener;
   private View pseudoBlackScreenOverlay;
   private SelectPhoneAccountDialogFragment selectPhoneAccountDialogFragment;
@@ -147,6 +162,8 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   private int[] backgroundDrawableColors;
   @DialpadRequestType private int showDialpadRequest = DIALPAD_REQUEST_NONE;
   private DialogFragment rttRequestDialogFragment;
+
+  static final String EXTRA_FROM_CALL_POPUP = "InCallActivity.from_call_popup";
 
   public static Intent getIntent(
       Context context, boolean showDialpad, boolean newOutgoingCall, boolean isForFullScreen) {
@@ -176,9 +193,28 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   }
 
   @Override
+  protected void attachBaseContext(Context base) {
+    useSmokedBackground = GlassSettings.isCallBackgroundBlurOn(base);
+    if (useSmokedBackground) {
+      Configuration appearance = new Configuration();
+      appearance.uiMode = Configuration.UI_MODE_NIGHT_YES;
+      base = base.createConfigurationContext(appearance);
+    }
+    super.attachBaseContext(base);
+  }
+
+  @Override
   protected void onCreate(Bundle bundle) {
     Trace.beginSection("InCallActivity.onCreate");
     super.onCreate(bundle);
+    if (useSmokedBackground) {
+      smokedBackgroundColors = new int[] {
+        getColor(R.color.incall_smoked_background_top),
+        getColor(R.color.incall_smoked_background_middle),
+        getColor(R.color.incall_smoked_background_bottom)
+      };
+      loadSmokedBackgroundTint();
+    }
 
     preferredAccountWorkerResultListener =
         DialerExecutorComponent.get(this)
@@ -230,21 +266,15 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   }
 
   private void setWindowFlags() {
-    // Allow the activity to be shown when the screen is locked and filter out touch events that are
-    // "too fat".
-    int flags =
-        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-            | WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES;
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES);
+    updateTurnScreenOn();
+  }
 
-    // When the audio stream is not via Bluetooth, turn on the screen once the activity is shown.
-    // When the audio stream is via Bluetooth, turn on the screen only for an incoming call.
-    final int audioRoute = getAudioRoute();
-    if (audioRoute != CallAudioState.ROUTE_BLUETOOTH
-        || CallList.getInstance().getIncomingCall() != null) {
-      flags |= WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
-    }
-
-    getWindow().addFlags(flags);
+  private void updateTurnScreenOn() {
+    // A reused activity may have been opened for a Bluetooth call that kept the display asleep.
+    setTurnScreenOn(
+        getAudioRoute() != CallAudioState.ROUTE_BLUETOOTH
+            || CallList.getInstance().getIncomingCall() != null);
   }
 
   private static int getAudioRoute() {
@@ -407,6 +437,9 @@ public class InCallActivity extends TransactionSafeFragmentActivity
         getRequestedOrientation()
             == InCallOrientationEventListener.ACTIVITY_PREFERENCE_ALLOW_ROTATION);
     InCallPresenter.getInstance().onActivityStarted();
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      getWindowManager().addCrossWindowBlurEnabledListener(getMainExecutor(), blurEnabledListener);
+    }
 
     if (!isRecreating) {
       InCallPresenter.getInstance().onUiShowing(true);
@@ -424,6 +457,22 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   protected void onResume() {
     Trace.beginSection("InCallActivity.onResume");
     super.onResume();
+    updateWindowBackgroundColor(0);
+    if (getIntent().getBooleanExtra(EXTRA_FROM_CALL_POPUP, false)) {
+      getIntent().removeExtra(EXTRA_FROM_CALL_POPUP);
+      if (CallList.getInstance().getIncomingCall() != null && ValueAnimator.areAnimatorsEnabled()) {
+        View main = findViewById(R.id.main);
+        main.setAlpha(0f);
+        main.setScaleX(.96f);
+        main.setScaleY(.96f);
+        main.setTranslationY(-getResources().getDimension(R.dimen.incall_popup_open_offset));
+        main.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(300)
+            .setInterpolator(AnimationUtils.loadInterpolator(
+                this, android.R.interpolator.fast_out_slow_in))
+            .start();
+      }
+    }
 
     if (!InCallPresenter.getInstance().isReadyForTearDown()) {
       updateTaskDescription();
@@ -479,6 +528,9 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   @Override
   protected void onStop() {
     Trace.beginSection("InCallActivity.onStop");
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      getWindowManager().removeCrossWindowBlurEnabledListener(blurEnabledListener);
+    }
     isVisible = false;
     super.onStop();
 
@@ -593,6 +645,7 @@ public class InCallActivity extends TransactionSafeFragmentActivity
     // Stash away the new intent so that we can get it in the future by calling getIntent().
     // Otherwise getIntent() will return the original Intent from when we first got created.
     setIntent(intent);
+    updateTurnScreenOn();
 
     // Activities are always paused before receiving a new intent, so we can count on our onResume()
     // method being called next.
@@ -837,19 +890,30 @@ public class InCallActivity extends TransactionSafeFragmentActivity
 
   public void updateWindowBackgroundColor(@FloatRange(from = -1f, to = 1.0f) float progress) {
     ThemeColorManager themeColorManager = InCallPresenter.getInstance().getThemeColorManager();
+    if (themeColorManager == null) {
+      return;
+    }
     @ColorInt int top;
     @ColorInt int middle;
     @ColorInt int bottom;
     @ColorInt int gray = 0x66000000;
 
-    if (isInMultiWindowMode()) {
-      top = themeColorManager.getBackgroundColorSolid();
-      middle = themeColorManager.getBackgroundColorSolid();
-      bottom = themeColorManager.getBackgroundColorSolid();
+    boolean useBlur = useSmokedBackground
+        && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        && !isInMultiWindowMode()
+        && !getSystemService(KeyguardManager.class).isKeyguardLocked()
+        && getWindowManager().isCrossWindowBlurEnabled();
+    if (smokedBackgroundColors != null) {
+      top = smokedBackgroundColors[0];
+      middle = smokedBackgroundColors[1];
+      bottom = smokedBackgroundColors[2];
     } else {
-      top = themeColorManager.getBackgroundColorTop();
-      middle = themeColorManager.getBackgroundColorMiddle();
-      bottom = themeColorManager.getBackgroundColorBottom();
+      top = themeColorManager.getBackgroundColorSolid();
+      if (top == 0) {
+        top = getColor(R.color.incall_background_multiwindow);
+      }
+      middle = top;
+      bottom = top;
     }
 
     if (progress < 0) {
@@ -857,6 +921,29 @@ public class InCallActivity extends TransactionSafeFragmentActivity
       top = ColorUtils.blendARGB(top, gray, correctedProgress);
       middle = ColorUtils.blendARGB(middle, gray, correctedProgress);
       bottom = ColorUtils.blendARGB(bottom, gray, correctedProgress);
+    }
+
+    if (useBlur != backgroundBlur) {
+      backgroundBlur = useBlur;
+      // The window is alpha-composited over wallpaper, but the opaque activity still covers
+      // other tasks. Making the activity translucent exposes the launcher and other apps.
+      if (useBlur) {
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.setBlurBehindRadius(
+            getResources().getDimensionPixelSize(R.dimen.incall_background_blur_radius));
+        getWindow().setAttributes(attributes);
+        getWindow().addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER | WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+      } else {
+        getWindow().clearFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER | WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+      }
+      getWindow().setFormat(useBlur ? PixelFormat.TRANSLUCENT : PixelFormat.UNKNOWN);
+    }
+    if (useBlur) {
+      top = ColorUtils.setAlphaComponent(top, 206);
+      middle = ColorUtils.setAlphaComponent(middle, 194);
+      bottom = ColorUtils.setAlphaComponent(bottom, 201);
     }
 
     boolean backgroundDirty = false;
@@ -888,11 +975,46 @@ public class InCallActivity extends TransactionSafeFragmentActivity
     }
   }
 
+  private void loadSmokedBackgroundTint() {
+    if (getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+      return;
+    }
+    WallpaperManager wallpapers = getSystemService(WallpaperManager.class);
+    if (wallpapers == null) {
+      return;
+    }
+    DialerExecutorComponent.get(this).backgroundExecutor().execute(() -> {
+      WallpaperColors colors = wallpapers.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+      if (colors == null) {
+        return;
+      }
+      runOnUiThread(() -> {
+        if (!isFinishing() && !isDestroyed()) {
+          smokedBackgroundColors[0] = ColorUtils.blendARGB(
+              smokedBackgroundColors[0], colors.getPrimaryColor().toArgb(), .05f);
+          if (colors.getSecondaryColor() != null) {
+            smokedBackgroundColors[2] = ColorUtils.blendARGB(
+                smokedBackgroundColors[2], colors.getSecondaryColor().toArgb(), .05f);
+          }
+          updateWindowBackgroundColor(0);
+        }
+      });
+    });
+  }
+
   private void updateSystemBarAppearance(@ColorInt int top, @ColorInt int bottom) {
     WindowInsetsControllerCompat insetsController =
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
     insetsController.setAppearanceLightStatusBars(ColorUtils.calculateLuminance(top) > 0.5);
     insetsController.setAppearanceLightNavigationBars(ColorUtils.calculateLuminance(bottom) > 0.5);
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (!isFinishing()) {
+      updateWindowBackgroundColor(0);
+    }
   }
 
   public boolean isVisible() {
@@ -1137,7 +1259,7 @@ public class InCallActivity extends TransactionSafeFragmentActivity
     }
     this.allowOrientationChange = allowOrientationChange;
     if (!allowOrientationChange) {
-      setRequestedOrientation(InCallOrientationEventListener.ACTIVITY_PREFERENCE_DISALLOW_ROTATION);
+      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     } else {
       setRequestedOrientation(InCallOrientationEventListener.ACTIVITY_PREFERENCE_ALLOW_ROTATION);
     }
@@ -1187,11 +1309,14 @@ public class InCallActivity extends TransactionSafeFragmentActivity
         didShowInCallScreen,
         didShowRttCallScreen,
         didShowVideoCallScreen);
-    // Only video call ui allows orientation change.
+    // Video calls use sensor-driven rotation for the camera preview.
     setAllowOrientationChange(shouldShowVideoUi.shouldShow);
 
     FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
     boolean didChange;
+    boolean animateAnsweredVoiceCall = false;
+    Rect answerPuckBounds = null;
+    Rect incomingNameBounds = null;
     if (shouldShowAnswerUi.shouldShow) {
       didChange = hideInCallScreenFragment(transaction);
       didChange |= hideVideoCallScreenFragment(transaction);
@@ -1208,6 +1333,22 @@ public class InCallActivity extends TransactionSafeFragmentActivity
       didChange |= hideAnswerScreenFragment(transaction);
       didChange |= showRttCallScreenFragment(transaction, shouldShowRttUi.call);
     } else {
+      animateAnsweredVoiceCall =
+          didShowAnswerScreen && !didShowInCallScreen && ValueAnimator.areAnimatorsEnabled();
+      if (animateAnsweredVoiceCall) {
+        AnswerScreen answer = getAnswerScreen();
+        View answerView = answer == null ? null : answer.getAnswerScreenFragment().getView();
+        if (answerView != null) {
+          View puck = answerView.findViewById(R.id.incoming_call_puck_bg);
+          answerPuckBounds = getVisibleBoundsInWindow(puck);
+          incomingNameBounds = getVisibleBoundsInWindow(
+              answerView.findViewById(R.id.contactgrid_contact_name));
+          if (answerPuckBounds != null) {
+            answerView.findViewById(R.id.incoming_call_puck_container).setVisibility(View.INVISIBLE);
+          }
+        }
+        transaction.setCustomAnimations(0, R.anim.incall_answer_screen_exit);
+      }
       didChange = showInCallScreenFragment(transaction);
       didChange |= hideVideoCallScreenFragment(transaction);
       didChange |= hideRttCallScreenFragment(transaction);
@@ -1217,10 +1358,24 @@ public class InCallActivity extends TransactionSafeFragmentActivity
     if (didChange) {
       Trace.beginSection("InCallActivity.commitTransaction");
       transaction.commitNow();
+      if (animateAnsweredVoiceCall && getInCallScreen() instanceof InCallFragment voiceScreen) {
+        voiceScreen.animateAnsweredCall(answerPuckBounds, incomingNameBounds);
+      }
       Trace.endSection();
     }
     isInShowMainInCallFragment = false;
     Trace.endSection();
+  }
+
+  @Nullable
+  private static Rect getVisibleBoundsInWindow(@Nullable View view) {
+    if (view == null || !view.isShown() || view.getWidth() == 0 || view.getHeight() == 0) {
+      return null;
+    }
+    int[] position = new int[2];
+    view.getLocationInWindow(position);
+    return new Rect(position[0], position[1],
+        position[0] + view.getWidth(), position[1] + view.getHeight());
   }
 
   private ShouldShowUiResult getShouldShowAnswerUi() {
@@ -1505,7 +1660,8 @@ public class InCallActivity extends TransactionSafeFragmentActivity
   public boolean dispatchTouchEvent(MotionEvent event) {
     // Reject any gesture that started when the screen is in the fake off state.
     if (touchDownWhenPseudoScreenOff) {
-      if (event.getAction() == MotionEvent.ACTION_UP) {
+      if (event.getActionMasked() == MotionEvent.ACTION_UP
+          || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
         touchDownWhenPseudoScreenOff = false;
       }
       return true;
@@ -1555,6 +1711,7 @@ public class InCallActivity extends TransactionSafeFragmentActivity
     static final int NON_FULL_SCREEN = 0;
     static final int FULL_SCREEN = 1;
     static final int BUBBLE = 2;
+    static final int CALL_POPUP = 3;
   }
 
   private static final class Tags {

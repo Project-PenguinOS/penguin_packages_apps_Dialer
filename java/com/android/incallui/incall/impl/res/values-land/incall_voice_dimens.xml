@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <dimen name="incall_voice_header_padding">3dp</dimen>
+  <dimen name="incall_voice_end_margin">8dp</dimen>
+  <dimen name="incall_voice_controls_padding">4dp</dimen>
+  <integer name="incall_num_rows">2</integer>
+</resources>

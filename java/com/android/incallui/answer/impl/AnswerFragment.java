@@ -27,6 +27,9 @@ import android.app.KeyguardManager;
 import android.app.KeyguardManager.KeyguardDismissCallback;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.location.Location;
 import android.net.Uri;
 import android.os.Bundle;
@@ -518,6 +521,25 @@ public class AnswerFragment extends Fragment
         .setContactPhoto(
             primaryInfo.photoType() == ContactPhotoType.CONTACT ? primaryInfo.photo() : null);
     updateDataFragment();
+    updatePhotoBackdrop();
+  }
+
+  private void updatePhotoBackdrop() {
+    ImageView backdrop = getView().findViewById(R.id.incoming_photo_backdrop);
+    Drawable photo =
+        primaryInfo.photoType() == ContactPhotoType.CONTACT && !primaryInfo.isSpam()
+            ? primaryInfo.photo()
+            : null;
+    if (photo == null || isVideoCall() || isVideoUpgradeRequest()) {
+      backdrop.setVisibility(View.GONE);
+      backdrop.setImageDrawable(null);
+      return;
+    }
+    backdrop.setImageDrawable(photo);
+    // Contact photos are small; a light blur hides the upscaling.
+    float radius = getResources().getDimension(R.dimen.incoming_photo_backdrop_blur);
+    backdrop.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
+    backdrop.setVisibility(View.VISIBLE);
   }
 
   private void updateDataFragment() {
@@ -549,15 +571,9 @@ public class AnswerFragment extends Fragment
                 !primaryInfo.isSpam() /* showAvatar */,
                 primaryInfo.isSpam());
       }
-    } else if (shouldShowAvatar()) {
-      // Needs Avatar
-      if (!(current instanceof AvatarFragment)) {
-        LogUtil.i("AnswerFragment.updateDataFragment", "Replacing avatar fragment");
-        // Needs replacement
-        newFragment = new AvatarFragment();
-      }
     } else {
-      // Needs empty
+      // Needs empty. Voice calls show only the caller details above the answer handle, which
+      // the large avatar would cover as the handle moves up.
       if (current != null) {
         LogUtil.i("AnswerFragment.updateDataFragment", "Removing current fragment");
         getChildFragmentManager().beginTransaction().remove(current).commitNow();
@@ -571,10 +587,6 @@ public class AnswerFragment extends Fragment
           .replace(R.id.incall_data_container, newFragment)
           .commitNow();
     }
-  }
-
-  private boolean shouldShowAvatar() {
-    return !isVideoCall() && !isVideoUpgradeRequest();
   }
 
   @Override
@@ -840,7 +852,10 @@ public class AnswerFragment extends Fragment
     float startDelay = .25f;
     // Header progress is zero over positiveAdjustedProgress = [0, startDelay],
     // linearly increases over (startDelay, 1] until reaching 1 when positiveAdjustedProgress = 1
-    float headerProgress = Math.max(0, (Math.abs(answerProgress) - 1) / (1 - startDelay) + 1);
+    boolean keepCallerVisible =
+        answerProgress >= 0 && !isVideoCall() && !isVideoUpgradeRequest() && !isRttCall();
+    float headerProgress = keepCallerVisible
+        ? 0f : Math.max(0, (Math.abs(answerProgress) - 1) / (1 - startDelay) + 1);
     fadeToward(contactGridManager.getContainerView(), 1 - headerProgress);
     scaleToward(contactGridManager.getContainerView(), MathUtil.lerp(1f, .75f, headerProgress));
 

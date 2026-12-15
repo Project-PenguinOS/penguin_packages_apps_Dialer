@@ -24,4 +24,5 @@
   <dimen name="two_button_bottom_padding">24dp</dimen>
   <dimen name="answer_swipe_dead_zone_sides">50dp</dimen>
   <dimen name="answer_swipe_dead_zone_top">150dp</dimen>
+  <dimen name="incoming_chevron_outset">-16dp</dimen>
 </resources>

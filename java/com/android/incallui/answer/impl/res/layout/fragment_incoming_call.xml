@@ -49,6 +49,17 @@
       android:background="@color/videocall_overlay_background_color"
       android:visibility="gone"/>
 
+  <!-- The caller's photo fills the screen behind a voice call, as the avatar would cover the
+       answer handle. -->
+  <ImageView
+      android:id="@+id/incoming_photo_backdrop"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:foreground="@color/incoming_photo_backdrop_scrim"
+      android:importantForAccessibility="no"
+      android:scaleType="centerCrop"
+      android:visibility="gone"/>
+
   <FrameLayout
       android:layout_width="match_parent"
       android:layout_height="match_parent"

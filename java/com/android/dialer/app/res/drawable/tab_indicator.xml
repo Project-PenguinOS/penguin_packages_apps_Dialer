@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-       android:shape="rectangle">
-    <solid android:color="@color/theme_light_grey" />
-    <corners android:radius="128dp" />
-</shape>
+<!-- The thumb sits inside the track so the track stays visible around it, even when the thumb
+     matches the page colour (white in light theme). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="3dp">
+    <shape android:shape="rectangle">
+        <solid android:color="@color/theme_light_grey" />
+        <corners android:radius="128dp" />
+    </shape>
+</inset>

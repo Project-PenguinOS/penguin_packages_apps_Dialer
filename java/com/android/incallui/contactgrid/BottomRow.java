@@ -100,7 +100,11 @@ public class BottomRow {
         label = context.getString(R.string.incall_call_ended);
       }
     } else {
-      label = getLabelForPhoneNumber(primaryInfo);
+      label =
+          isSavedContact(primaryInfo)
+                  && com.android.dialer.util.GlassSettings.hideSavedContactNumbers(context)
+              ? null
+              : getLabelForPhoneNumber(primaryInfo);
       shouldPopulateAccessibilityEvent = primaryInfo.nameIsNumber();
     }
 
@@ -127,6 +131,13 @@ public class BottomRow {
       }
     }
     return null;
+  }
+
+  static boolean isSavedContact(PrimaryInfo primaryInfo) {
+    return !primaryInfo.nameIsNumber()
+        && !TextUtils.isEmpty(primaryInfo.name())
+        && (primaryInfo.isLocalContact()
+            || !TextUtils.isEmpty(primaryInfo.contactInfoLookupKey()));
   }
 
   private static boolean isIncoming(PrimaryCallState state) {

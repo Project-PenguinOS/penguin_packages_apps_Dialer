@@ -53,6 +53,8 @@ public class CallTypeIconsView extends View {
 
   private static Resources resources;
   private static Resources largeResources;
+  /** Night mode and density the cached icons were tinted and scaled for. */
+  private static int resourcesConfigKey;
   private final List<Integer> callTypes = new ArrayList<>(3);
   private boolean showVideo;
   private boolean showHd;
@@ -72,6 +74,16 @@ public class CallTypeIconsView extends View {
         context.getTheme().obtainStyledAttributes(attrs, R.styleable.CallTypeIconsView, 0, 0);
     useLargeIcons = typedArray.getBoolean(R.styleable.CallTypeIconsView_useLargeIcons, false);
     typedArray.recycle();
+    android.content.res.Configuration config = context.getResources().getConfiguration();
+    int configKey =
+        (config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            | (config.densityDpi << 8);
+    if (configKey != resourcesConfigKey) {
+      // Icons are tinted with theme colours, so a light/dark or density change needs new ones.
+      resources = null;
+      largeResources = null;
+      resourcesConfigKey = configKey;
+    }
     if (resources == null) {
       resources = new Resources(context, false);
     }

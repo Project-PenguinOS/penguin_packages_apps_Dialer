@@ -81,6 +81,7 @@ public class MainSearchController implements SearchBarListener {
   private static final String KEY_IS_FAB_HIDDEN = "is_fab_hidden";
   private static final String KEY_IS_TOOLBAR_EXPANDED = "is_toolbar_expanded";
   private static final String KEY_IS_TOOLBAR_SLIDE_UP = "is_toolbar_slide_up";
+  private static final String KEY_IS_INLINE_SEARCH = "is_inline_search";
 
   private static final String DIALPAD_FRAGMENT_TAG = "dialpad_fragment_tag";
   private static final String SEARCH_FRAGMENT_TAG = "search_fragment_tag";
@@ -110,6 +111,11 @@ public class MainSearchController implements SearchBarListener {
 
   private DialpadFragment dialpadFragment;
   private NewSearchFragment searchFragment;
+
+  @Nullable private InlineSearch inlineSearch;
+  private boolean inlineOpen;
+  private int inlineBottomInset;
+  private boolean returnToKeypad;
 
   private final ActivityResultLauncher<Intent> mVoiceSearchLauncher;
 
@@ -341,7 +347,7 @@ public class MainSearchController implements SearchBarListener {
       return true;
     } else if (isSearchVisible()) {
       LogUtil.i("MainSearchController.onBackPressed", "Search is visible");
-      closeSearch(true);
+      closeSearchToKeypad();
       if (bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CONTACTS) {
         activity.setTitle(R.string.contacts_title);
       } else {
@@ -362,6 +368,7 @@ public class MainSearchController implements SearchBarListener {
   /** Calls {@link #hideDialpad(boolean)}, removes the search fragment and clears the dialpad. */
   private void closeSearch(boolean animate) {
     LogUtil.enterBlock("MainSearchController.closeSearch");
+    returnToKeypad = false;
     if (searchFragment == null) {
       LogUtil.e("MainSearchController.closeSearch", "Search fragment is null.");
       return;
@@ -389,6 +396,10 @@ public class MainSearchController implements SearchBarListener {
     } else if (!fab.isShown()) {
       fab.show();
     }
+    if (inlineOpen) {
+      inlineOpen = false;
+      inlineSearch.close();
+    }
     showBottomNav();
     searchBackground.setVisibility(View.VISIBLE);
     searchMagnifyingGlass.setVisibility(View.VISIBLE);
@@ -411,13 +422,47 @@ public class MainSearchController implements SearchBarListener {
     notifyListenersOnSearchClose();
   }
 
+  /** Closes search, going back to the keypad when search was opened from it. */
+  private void closeSearchToKeypad() {
+    boolean toKeypad = returnToKeypad;
+    closeSearch(true);
+    if (toKeypad && activity.isSafeToCommitTransactions()) {
+      activity.getSupportFragmentManager().executePendingTransactions();
+      showDialpad(true);
+      // Back to the keypad's own (empty) search, not the typed one.
+      if (searchFragment != null) {
+        searchFragment.setRawNumber("");
+        searchFragment.setQuery("", CallInitiationType.Type.DIALPAD);
+      }
+    }
+  }
+
   @Nullable
   protected DialpadFragment getDialpadFragment() {
     return dialpadFragment;
   }
 
   public boolean hidesBottomNav() {
-    return isInSearch() && !isDialpadVisible();
+    return isInSearch() && !isDialpadVisible() && !inlineOpen;
+  }
+
+  /** Lets search stay on the current screen with its field in the bottom bar. */
+  public void setInlineSearch(@Nullable InlineSearch inlineSearch) {
+    this.inlineSearch = inlineSearch;
+  }
+
+  /** Keeps results clear of the bottom search field and the keyboard under it. */
+  public void setInlineBottomInset(int inset) {
+    if (inlineBottomInset != inset) {
+      inlineBottomInset = inset;
+      if (searchFragment != null) {
+        searchFragment.setBottomInset(inset);
+      }
+    }
+  }
+
+  public boolean isInlineSearchOpen() {
+    return inlineOpen;
   }
 
   private boolean isDialpadVisible() {
@@ -438,7 +483,9 @@ public class MainSearchController implements SearchBarListener {
 
   /** Closes the keyboard if necessary. */
   private void closeKeyboard() {
-    if (searchFragment != null && searchFragment.isAdded()) {
+    if (inlineOpen) {
+      inlineSearch.hideKeyboard();
+    } else if (searchFragment != null && searchFragment.isAdded()) {
       toolbar.hideKeyboard();
     }
   }
@@ -456,23 +503,42 @@ public class MainSearchController implements SearchBarListener {
       hideDialpad(false);
       activity.getSupportFragmentManager().executePendingTransactions();
     }
-    openSearch(Optional.empty());
+    if (fromKeypad && inlineSearch != null) {
+      // As on iOS: search from the keypad happens on Calls, and closing it goes back to the keypad.
+      bottomNav.selectTab(BottomNavBar.TabIndex.CALL_LOG);
+      openSearch(Optional.empty(), true);
+      returnToKeypad = inlineOpen;
+      return;
+    }
+    openSearch(Optional.empty(), !fromKeypad);
     if (fromKeypad) {
       toolbar.postDelayed(toolbar::showKeyboard, KEYBOARD_AFTER_KEYPAD_DELAY_MS);
     }
   }
 
-  private void openSearch(Optional<String> query) {
+  private void openSearch(Optional<String> query, boolean inline) {
     LogUtil.enterBlock("MainSearchController.openSearch");
 
     fab.hide();
-    searchBackground.setVisibility(View.GONE);
-    searchMagnifyingGlass.setVisibility(View.GONE);
-    toolbar.expand(/* animate=*/ false, query, /* requestFocus */ true);
-    toolbar.showKeyboard();
-    hideBottomNav();
-    updateStatusBarColor(android.R.attr.colorBackgroundFloating);
-    activity.findViewById(R.id.top_view).setVisibility(View.GONE);
+    // In the bottom field, search stays on the current screen until something is typed.
+    boolean wasInline = inlineOpen;
+    inlineOpen = inline && inlineSearch != null && !isDialpadVisible();
+    if (inlineOpen && toolbar.isExpanded()) {
+      // Left expanded by the keypad; the bottom field replaces it.
+      toolbar.collapse(false);
+    }
+    if (!inlineOpen) {
+      if (wasInline) {
+        inlineSearch.close();
+      }
+      searchBackground.setVisibility(View.GONE);
+      searchMagnifyingGlass.setVisibility(View.GONE);
+      toolbar.expand(/* animate=*/ false, query, /* requestFocus */ true);
+      toolbar.showKeyboard();
+      hideBottomNav();
+      updateStatusBarColor(android.R.attr.colorBackgroundFloating);
+      activity.findViewById(R.id.top_view).setVisibility(View.GONE);
+    }
 
     FragmentTransaction transaction = activity.getSupportFragmentManager().beginTransaction();
     // Show Search
@@ -489,13 +555,16 @@ public class MainSearchController implements SearchBarListener {
       transaction.commitNow();
     }
 
+    if (inlineOpen) {
+      inlineSearch.open(query.orElse(""));
+    }
     notifyListenersOnSearchOpen();
   }
 
   @Override
   public void onSearchBackButtonClicked() {
     LogUtil.enterBlock("MainSearchController.onSearchBackButtonClicked");
-    closeSearch(true);
+    closeSearchToKeypad();
   }
 
   @Override
@@ -587,7 +656,7 @@ public class MainSearchController implements SearchBarListener {
       ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
       if (matches.size() > 0) {
         LogUtil.i("MainSearchController.onVoiceResults", "voice search - match found");
-        openSearch(Optional.of(matches.get(0)));
+        openSearch(Optional.of(matches.get(0)), true);
       } else {
         LogUtil.i("MainSearchController.onVoiceResults", "voice search - nothing heard");
       }
@@ -600,6 +669,7 @@ public class MainSearchController implements SearchBarListener {
     bundle.putBoolean(KEY_IS_FAB_HIDDEN, !fab.isShown());
     bundle.putBoolean(KEY_IS_TOOLBAR_EXPANDED, toolbar.isExpanded());
     bundle.putBoolean(KEY_IS_TOOLBAR_SLIDE_UP, toolbar.isSlideUp());
+    bundle.putBoolean(KEY_IS_INLINE_SEARCH, inlineOpen);
   }
 
   public void onRestoreInstanceState(Bundle savedInstanceState) {
@@ -614,6 +684,15 @@ public class MainSearchController implements SearchBarListener {
       // If the toolbar is slide up, that means the dialpad is showing. Thus we don't want to
       // request focus or we'll break physical/bluetooth keyboards typing.
       toolbar.expand(/* animate */ false, Optional.empty(), /* requestFocus */ !isSlideUp);
+    }
+    if (savedInstanceState.getBoolean(KEY_IS_INLINE_SEARCH, false) && isSearchVisible()) {
+      // The bottom field isn't saved; reopen it once the restored views are laid out.
+      fragmentContainer.post(
+          () -> {
+            if (isSearchVisible() && !inlineOpen) {
+              openSearch(Optional.empty(), true);
+            }
+          });
     }
   }
 
@@ -639,6 +718,15 @@ public class MainSearchController implements SearchBarListener {
   }
 
   /** Listener for search fragment show states change */
+  /** The search field in the bottom bar, used instead of the toolbar's. */
+  public interface InlineSearch {
+    void open(String query);
+
+    void close();
+
+    void hideKeyboard();
+  }
+
   public interface OnSearchShowListener {
     void onSearchOpen();
 

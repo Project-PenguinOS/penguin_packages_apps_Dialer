@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="incall_background_gradient_top">#3A2E57</color>
-    <color name="incall_background_gradient_middle">#5E3F57</color>
-    <color name="incall_background_gradient_bottom">#8C5A2E</color>
-    <color name="incall_background_multiwindow">#5E3F57</color>
+    <color name="incall_background_gradient_top">#161D22</color>
+    <color name="incall_background_gradient_middle">#131D24</color>
+    <color name="incall_background_gradient_bottom">#1C2C36</color>
+    <color name="incall_background_multiwindow">#11171C</color>
     <color name="incall_button_icon_color">#FFFFFFFF</color>
     <color name="incall_button_icon_color_dark">@android:color/black</color>
     <!-- There is a nearby, more-convenient universe in which the following neutral colors are
@@ -16,4 +16,7 @@
   <color name="incall_keypad_key_fill">#33FFFFFF</color>
   <color name="incall_keypad_key_fill_pressed">#80FFFFFF</color>
   <color name="incall_button_glass_fill">#2EFFFFFF</color>
+  <color name="incall_primary_text">#F4F8FA</color>
+  <color name="incall_secondary_text">#BBCCD4</color>
+  <color name="incoming_popup_glow">#203940</color>
 </resources>

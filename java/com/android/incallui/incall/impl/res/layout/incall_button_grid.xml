@@ -23,8 +23,8 @@
     android:layout_gravity="bottom|center_horizontal"
     android:paddingStart="4dp"
     android:paddingEnd="4dp"
-    android:paddingTop="24dp"
-    android:paddingBottom="24dp"
+    android:paddingTop="@dimen/incall_voice_controls_padding"
+    android:paddingBottom="@dimen/incall_voice_controls_padding"
     android:columnCount="3"
     android:orientation="horizontal">
     <com.android.incallui.incall.impl.CheckableLabeledButton

@@ -563,7 +563,7 @@
             android:label="@string/phoneAppLabel"
             android:launchMode="singleInstance"
             android:resizeableActivity="true"
-            android:screenOrientation="nosensor"
+            android:showWhenLocked="true"
             android:taskAffinity="com.android.incallui"
             android:theme="@style/Theme.InCallScreen"
             android:windowSoftInputMode="adjustResize" />

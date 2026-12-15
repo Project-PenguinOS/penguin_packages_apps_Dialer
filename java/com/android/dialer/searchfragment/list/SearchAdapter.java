@@ -30,6 +30,7 @@ import androidx.recyclerview.widget.RecyclerView.ViewHolder;
 
 import com.android.dialer.R;
 import com.android.dialer.common.Assert;
+import com.android.dialer.searchfragment.calllog.CallLogSearchViewHolder;
 import com.android.dialer.searchfragment.common.RowClickListener;
 import com.android.dialer.searchfragment.common.SearchCursor;
 import com.android.dialer.searchfragment.cp2.SearchContactViewHolder;
@@ -67,11 +68,16 @@ public final class SearchAdapter extends RecyclerView.Adapter<ViewHolder> {
         return new SearchContactViewHolder(
             LayoutInflater.from(context).inflate(R.layout.search_contact_row, root, false),
             rowClickListener);
+      case RowType.CALL_LOG_ROW:
+        return new CallLogSearchViewHolder(
+            LayoutInflater.from(context).inflate(R.layout.search_contact_row, root, false),
+            rowClickListener);
       case RowType.NEARBY_PLACES_ROW:
         return new NearbyPlaceViewHolder(
             LayoutInflater.from(context).inflate(R.layout.search_contact_row, root, false),
             rowClickListener);
       case RowType.CONTACT_HEADER:
+      case RowType.CALL_LOG_HEADER:
       case RowType.DIRECTORY_HEADER:
       case RowType.NEARBY_PLACES_HEADER:
         return new HeaderViewHolder(
@@ -104,6 +110,8 @@ public final class SearchAdapter extends RecyclerView.Adapter<ViewHolder> {
   public void onBindViewHolder(ViewHolder holder, int position) {
     if (holder instanceof SearchContactViewHolder) {
       ((SearchContactViewHolder) holder).bind(searchCursorManager.getCursor(position), query);
+    } else if (holder instanceof CallLogSearchViewHolder) {
+      ((CallLogSearchViewHolder) holder).bind(searchCursorManager.getCursor(position), query);
     } else if (holder instanceof NearbyPlaceViewHolder) {
       ((NearbyPlaceViewHolder) holder).bind(searchCursorManager.getCursor(position), query);
     } else if (holder instanceof DirectoryContactViewHolder) {
@@ -128,6 +136,13 @@ public final class SearchAdapter extends RecyclerView.Adapter<ViewHolder> {
   public void setContactsCursor(SearchCursor cursor) {
     if (searchCursorManager.setContactsCursor(cursor)) {
       // Since this is a new contacts cursor, we need to reapply the filter.
+      searchCursorManager.setQuery(query);
+      notifyDataSetChanged();
+    }
+  }
+
+  public void setCallLogCursor(SearchCursor cursor) {
+    if (searchCursorManager.setCallLogCursor(cursor)) {
       searchCursorManager.setQuery(query);
       notifyDataSetChanged();
     }

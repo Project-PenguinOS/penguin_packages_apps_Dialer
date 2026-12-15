@@ -6,7 +6,12 @@
 package com.android.dialer.util;
 
 import android.content.Context;
+import android.os.UserManager;
 import android.provider.Settings;
+
+import androidx.preference.PreferenceManager;
+
+import com.android.dialer.R;
 
 /**
  * Penguin Laboratory's Liquid Glass settings for the Phone app: its own switch, and the look
@@ -21,6 +26,19 @@ public final class GlassSettings {
   /** Whether the Phone app draws Liquid Glass, apart from the system's switch. */
   public static boolean isOn(Context context) {
     return Settings.Secure.getInt(context.getContentResolver(), PLACE, 1) != 0;
+  }
+
+  public static boolean isCallBackgroundBlurOn(Context context) {
+    return context.getSystemService(UserManager.class).isUserUnlocked()
+        && PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean(context.getString(R.string.incall_background_blur_key), false);
+  }
+
+  /** Whether the caller screen shows only the name for saved contacts, without the number. */
+  public static boolean hideSavedContactNumbers(Context context) {
+    return context.getSystemService(UserManager.class).isUserUnlocked()
+        && PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean(context.getString(R.string.hide_saved_contact_numbers_key), false);
   }
 
   private static float percent(Context context, String name, int def, int min, int max) {

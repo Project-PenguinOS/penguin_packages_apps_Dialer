@@ -59,6 +59,8 @@ import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.TextDirectionHeuristics;
 import android.text.TextUtils;
+import android.view.View;
+import android.widget.RemoteViews;
 import android.text.style.ForegroundColorSpan;
 
 import androidx.annotation.ColorRes;
@@ -79,6 +81,7 @@ import com.android.dialer.lettertile.LetterTileDrawable;
 import com.android.dialer.lettertile.LetterTileDrawable.ContactType;
 import com.android.dialer.notification.NotificationChannelId;
 import com.android.dialer.theme.base.ThemeComponent;
+import com.android.dialer.util.CallTransport;
 import com.android.dialer.util.DrawableConverter;
 import com.android.incallui.ContactInfoCache.ContactCacheEntry;
 import com.android.incallui.ContactInfoCache.ContactInfoCacheCallback;
@@ -276,7 +279,12 @@ public class StatusBarNotifier
     // Check if data has changed; if nothing is different, don't issue another notification.
     final int iconResId = getIconToDisplay(call);
     Bitmap largeIcon = getLargeIconToDisplay(context, contactInfo, call);
-    final CharSequence content = getContentString(call, contactInfo.userType);
+    CharSequence content = getContentString(call, contactInfo.userType);
+    int transport = CallTransport.liveLabel(call.hasProperty(Details.PROPERTY_WIFI), call.getExtras());
+    if (transport != 0) {
+      content = context.getString(
+          R.string.call_detail_with_transport, content, context.getString(transport));
+    }
     final String contentTitle = getContentTitle(contactInfo, call);
     Trace.endSection();
 
@@ -337,11 +345,18 @@ public class StatusBarNotifier
     builder.setPublicVersion(publicBuilder.build());
 
     // Set up the main intent to send the user to the in-call screen
-    builder.setContentIntent(createLaunchPendingIntent(false /* isFullScreen */));
+    builder.setContentIntent(notificationType == NOTIFICATION_INCOMING_CALL
+        && !isVideoUpgradeRequest
+        ? createCallPopupLaunchIntent()
+        : createLaunchPendingIntent(false /* isFullScreen */));
 
     LogUtil.i("StatusBarNotifier.buildAndSendNotification", "notificationType=" + notificationType);
     switch (notificationType) {
       case NOTIFICATION_INCOMING_CALL:
+        if (!call.isVideoCall() && !isVideoUpgradeRequest) {
+          builder.setCustomHeadsUpContentView(
+              createIncomingVoicePopup(contentTitle, content, transport));
+        }
         builder.setChannelId(NotificationChannelId.INCOMING_CALL);
         builder.setStyle(Notification.CallStyle.forIncomingCall(
             callerPerson,
@@ -433,6 +448,35 @@ public class StatusBarNotifier
     Trace.endSection();
     currentNotification = notificationType;
     Trace.endSection();
+  }
+
+  private RemoteViews createIncomingVoicePopup(
+      String caller, CharSequence detail, int transport) {
+    RemoteViews popup = new RemoteViews(context.getPackageName(), R.layout.incoming_voice_popup);
+    popup.setTextViewText(R.id.incoming_popup_title, caller);
+    popup.setTextViewText(R.id.incoming_popup_details, detail);
+    popup.setOnClickPendingIntent(R.id.incoming_popup_caller, createCallPopupLaunchIntent());
+    popup.setOnClickPendingIntent(
+        R.id.incoming_popup_accept,
+        createNotificationPendingIntent(context, ACTION_ANSWER_VOICE_INCOMING_CALL));
+    popup.setOnClickPendingIntent(
+        R.id.incoming_popup_decline,
+        createNotificationPendingIntent(context, ACTION_DECLINE_INCOMING_CALL));
+    if (transport != 0) {
+      popup.setImageViewResource(R.id.incoming_popup_accept, R.drawable.ic_accept_call_with_bearer);
+      if (transport == R.string.call_transport_wifi) {
+        popup.setViewVisibility(R.id.incoming_popup_wifi, View.VISIBLE);
+      } else {
+        popup.setTextViewText(R.id.incoming_popup_radio,
+            context.getString(transport == R.string.call_transport_nr
+                ? R.string.incoming_popup_5g : R.string.incoming_popup_4g));
+        popup.setViewVisibility(R.id.incoming_popup_radio, View.VISIBLE);
+      }
+      popup.setContentDescription(R.id.incoming_popup_accept, context.getString(
+          R.string.call_detail_with_transport, context.getString(R.string.notification_action_accept),
+          context.getString(transport)));
+    }
+    return popup;
   }
 
   private void createIncomingCallNotification(
@@ -938,6 +982,14 @@ public class StatusBarNotifier
     builder.setPriority(Notification.PRIORITY_HIGH);
 
     return builder;
+  }
+
+  private PendingIntent createCallPopupLaunchIntent() {
+    Intent intent = InCallActivity.getIntent(
+        context, false /* showDialpad */, false /* newOutgoingCall */, false /* isFullScreen */);
+    intent.putExtra(InCallActivity.EXTRA_FROM_CALL_POPUP, true);
+    return PendingIntent.getActivity(context, InCallActivity.PendingIntentRequestCodes.CALL_POPUP,
+        intent, PendingIntent.FLAG_IMMUTABLE);
   }
 
   private PendingIntent createLaunchPendingIntent(boolean isFullScreen) {

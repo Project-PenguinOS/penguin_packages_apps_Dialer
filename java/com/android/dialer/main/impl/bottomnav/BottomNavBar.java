@@ -100,6 +100,13 @@ public final class BottomNavBar extends FrameLayout {
   private boolean sliding;
   private int overSlot = -1;
 
+  // As Penguin Laboratory's bar, scrolling a list shrinks the bar to the current tab.
+  // 0 shows every tab; 1 shows only the current one, in a pill one tab wide. The tabs keep their
+  // full-width layout throughout and slide under the pill's edge, so nothing jumps.
+  private float collapse;
+  private int fullWidth;
+  @Nullable private Runnable onExpandRequested;
+
   public BottomNavBar(Context context, @Nullable AttributeSet attrs) {
     super(context, attrs);
   }
@@ -189,6 +196,71 @@ public final class BottomNavBar extends FrameLayout {
     }
   }
 
+  /** Called when the shrunk bar is tapped, or a tab is chosen while it is shrunk. */
+  public void setOnExpandRequestedListener(@Nullable Runnable listener) {
+    onExpandRequested = listener;
+  }
+
+  public boolean isCollapsed() {
+    return collapse > 0f;
+  }
+
+  /** Width of the bar holding only the current tab: one tab slot. */
+  public int collapsedWidth() {
+    View current = lensView;
+    int width = current != null ? current.getWidth() + 2 * row.getLeft() : 0;
+    return Math.max(getHeight(), width);
+  }
+
+  /** Moves between every tab (0) and only the current tab (1). */
+  public void setCollapseProgress(float progress) {
+    if (collapse == progress) {
+      return;
+    }
+    boolean wasExpanded = collapse == 0f;
+    collapse = progress;
+    if (wasExpanded) {
+      sliding = false;
+      navigator.setLensPressed(false);
+    }
+    float shift = lensView != null ? -lensView.getLeft() * progress : 0f;
+    row.setTranslationX(shift);
+    navigator.setTranslationX(shift);
+    navigator.setAlpha(1f - progress);
+    for (int i = 0; i < row.getChildCount(); i++) {
+      View child = row.getChildAt(i);
+      child.setAlpha(child == lensView ? 1f : 1f - progress);
+    }
+    if (progress == 0f) {
+      requestLayout();
+    }
+    invalidate();
+  }
+
+  @Override
+  protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+    if (collapse > 0f && fullWidth > 0) {
+      // Keep the tabs laid out across the full bar while the pill around them narrows.
+      super.onMeasure(
+          MeasureSpec.makeMeasureSpec(fullWidth, MeasureSpec.EXACTLY), heightMeasureSpec);
+      return;
+    }
+    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    fullWidth = getMeasuredWidth();
+  }
+
+  @Override
+  protected void dispatchDraw(android.graphics.Canvas canvas) {
+    if (collapse > 0f && getParent() instanceof View) {
+      int save = canvas.save();
+      canvas.clipRect(0, 0, ((View) getParent()).getWidth() - getLeft(), getHeight());
+      super.dispatchDraw(canvas);
+      canvas.restoreToCount(save);
+      return;
+    }
+    super.dispatchDraw(canvas);
+  }
+
   private int slotAt(float x) {
     List<View> slots = slots();
     for (int i = 0; i < slots.size(); i++) {
@@ -245,6 +317,9 @@ public final class BottomNavBar extends FrameLayout {
 
   @Override
   public boolean onInterceptTouchEvent(MotionEvent event) {
+    if (collapse > 0f) {
+      return true;
+    }
     switch (event.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
         downX = event.getX();
@@ -273,6 +348,13 @@ public final class BottomNavBar extends FrameLayout {
   @Override
   public boolean onTouchEvent(MotionEvent event) {
     float x = event.getX();
+    if (collapse > 0f) {
+      if (event.getActionMasked() == MotionEvent.ACTION_UP && onExpandRequested != null) {
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        onExpandRequested.run();
+      }
+      return true;
+    }
     switch (event.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
         downX = x;
@@ -390,6 +472,9 @@ public final class BottomNavBar extends FrameLayout {
     }
 
     updateListeners(selectedTab);
+    if (collapse > 0f && onExpandRequested != null) {
+      onExpandRequested.run();
+    }
   }
 
   /**

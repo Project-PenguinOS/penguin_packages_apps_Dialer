@@ -53,6 +53,7 @@ import com.android.dialer.oem.MotorolaUtils;
 import com.android.dialer.phonenumberutil.PhoneNumberHelper;
 import com.android.dialer.postcall.PostCall;
 import com.android.dialer.preferredsim.suggestion.SuggestionProvider;
+import com.android.dialer.util.CallTransport;
 import com.android.incallui.ContactInfoCache.ContactCacheEntry;
 import com.android.incallui.ContactInfoCache.ContactInfoCacheCallback;
 import com.android.incallui.InCallPresenter.InCallDetailsListener;
@@ -429,6 +430,8 @@ public class CallCardPresenter
                       PhoneNumberHelper.formatNumber(
                           context, primary.getCallbackNumber(), primary.getSimCountryIso()))
                   .setIsWifi(primary.hasProperty(Details.PROPERTY_WIFI))
+                  .setTransportLabel(CallTransport.liveLabel(
+                      primary.hasProperty(Details.PROPERTY_WIFI), primary.getExtras()))
                   .setIsConference(
                       primary.isConferenceCall()
                           && !primary.hasProperty(Details.PROPERTY_GENERIC_CONFERENCE))

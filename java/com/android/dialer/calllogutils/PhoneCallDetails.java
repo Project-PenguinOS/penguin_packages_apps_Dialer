@@ -97,6 +97,9 @@ public class PhoneCallDetails {
   // Features applicable to this call.
   public int features;
 
+  /** Feature flags of the newest call in a grouped row. */
+  public int latestCallFeatures;
+
   // Total data usage for this call.
   public Long dataUsage;
 

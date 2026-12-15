@@ -73,6 +73,7 @@ import java.lang.annotation.RetentionPolicy;
 public class FlingUpDownMethod extends AnswerMethod implements OnProgressChangedListener {
 
   private static final float SWIPE_LERP_PROGRESS_FACTOR = 0.5f;
+  private static final float VOICE_HANDLE_CENTER_FRACTION = .69f;
   private static final long ANIMATE_DURATION_SHORT_MILLIS = 667;
   private static final long ANIMATE_DURATION_NORMAL_MILLIS = 1_333;
   private static final long ANIMATE_DURATION_LONG_MILLIS = 1_500;
@@ -133,6 +134,10 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
   private View contactPuckContainer;
   private ImageView contactPuckBackground;
   private ImageView contactPuckIcon;
+  private View acceptChevron;
+  private View declineChevron;
+  private boolean useVoiceChevrons;
+  private boolean keepAcceptedPuck;
   private View incomingDisconnectText;
   private View spaceHolder;
   private Animator lockBounceAnim;
@@ -198,7 +203,14 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
 
     contactPuckContainer = view.findViewById(R.id.incoming_call_puck_container);
     contactPuckBackground = (ImageView) view.findViewById(R.id.incoming_call_puck_bg);
-    contactPuckIcon = (ImageView) view.findViewById(R.id.incoming_call_puck_icon);
+    contactPuckIcon = view.findViewById(R.id.incoming_call_puck_icon);
+    acceptChevron = view.findViewById(R.id.incoming_accept_chevron);
+    declineChevron = view.findViewById(R.id.incoming_decline_chevron);
+    useVoiceChevrons =
+        !getParent().isVideoCall() && !getParent().isVideoUpgradeRequest() && !getParent().isRttCall();
+    keepAcceptedPuck = false;
+    acceptChevron.setVisibility(useVoiceChevrons ? View.VISIBLE : View.GONE);
+    declineChevron.setVisibility(useVoiceChevrons ? View.VISIBLE : View.GONE);
     swipeToAnswerText = (TextView) view.findViewById(R.id.incoming_swipe_to_answer_text);
     swipeToRejectText = (TextView) view.findViewById(R.id.incoming_swipe_to_reject_text);
     incomingDisconnectText = view.findViewById(R.id.incoming_will_disconnect_text);
@@ -207,8 +219,18 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
     spaceHolder = view.findViewById(R.id.incoming_bouncer_space_holder);
     spaceHolder.setVisibility(incomingWillDisconnect ? View.GONE : View.VISIBLE);
 
-    view.findViewById(R.id.incoming_swipe_to_answer_container)
-        .setAccessibilityDelegate(
+    View handleGroup = view.findViewById(R.id.incoming_swipe_to_answer_container);
+    if (useVoiceChevrons) {
+      swipeToAnswerText.setVisibility(View.GONE);
+      swipeToRejectText.setVisibility(View.GONE);
+      view.addOnLayoutChangeListener((v, left, top, right, bottom,
+          oldLeft, oldTop, oldRight, oldBottom) -> {
+        float center = handleGroup.getTop() + contactPuckContainer.getTop()
+            + contactPuckContainer.getHeight() / 2f;
+        handleGroup.setTranslationY(v.getHeight() * VOICE_HANDLE_CENTER_FRACTION - center);
+      });
+    }
+    handleGroup.setAccessibilityDelegate(
             new AccessibilityDelegate() {
               @Override
               public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -311,14 +333,17 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
       return false;
     }
 
-    float puckCenterX = contactPuckContainer.getX() + (contactPuckContainer.getWidth() / 2);
-    float puckCenterY = contactPuckContainer.getY() + (contactPuckContainer.getHeight() / 2);
-    double radius = contactPuckContainer.getHeight() / 2;
+    int[] screenPosition = new int[2];
+    contactPuckContainer.getLocationOnScreen(screenPosition);
+    float puckCenterX = screenPosition[0] + contactPuckContainer.getWidth() / 2f;
+    float puckCenterY = screenPosition[1] + contactPuckContainer.getHeight() / 2f;
+    double radius = contactPuckContainer.getHeight() / 2.0;
 
     // Squaring a number is more performant than taking a sqrt, so we compare the square of the
     // distance with the square of the radius.
     double distSq =
-        Math.pow(downEvent.getX() - puckCenterX, 2) + Math.pow(downEvent.getY() - puckCenterY, 2);
+        Math.pow(downEvent.getRawX() - puckCenterX, 2)
+            + Math.pow(downEvent.getRawY() - puckCenterY, 2);
     return distSq >= Math.pow(radius, 2);
   }
 
@@ -370,6 +395,9 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
 
   @Override
   public void setHintText(@Nullable CharSequence hintText) {
+    if (useVoiceChevrons) {
+      swipeToAnswerText.setVisibility(hintText == null ? View.GONE : View.VISIBLE);
+    }
     if (hintText == null) {
       swipeToAnswerText.setText(R.string.call_incoming_swipe_to_answer);
     } else {
@@ -468,11 +496,20 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
             (int) (0xFF * (1 - iconProgress)));
     contactPuckIcon.setImageTintList(ColorStateList.valueOf(iconColor));
 
+    if (useVoiceChevrons) {
+      float chosenAlpha = 1f - positiveAdjustedProgress;
+      float oppositeAlpha = Math.max(0f, 1f - 3f * positiveAdjustedProgress);
+      acceptChevron.setAlpha(isAcceptingFlow ? chosenAlpha : oppositeAlpha);
+      declineChevron.setAlpha(isAcceptingFlow ? oppositeAlpha : chosenAlpha);
+      acceptChevron.setTranslationY(0f);
+      declineChevron.setTranslationY(0f);
+    }
+
     // Move puck.
     if (isAcceptingFlow) {
-      moveTowardY(
-          contactPuckContainer,
-          -clampedProgress * DpUtil.dpToPx(getContext(), SWIPE_TO_ANSWER_MAX_TRANSLATION_Y_DP));
+      float maxDistance = useVoiceChevrons ? 64f : SWIPE_TO_ANSWER_MAX_TRANSLATION_Y_DP;
+      moveTowardY(contactPuckContainer,
+          -clampedProgress * DpUtil.dpToPx(getContext(), maxDistance));
     } else {
       moveTowardY(
           contactPuckContainer,
@@ -512,6 +549,10 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
     setPuckTouchState();
 
     final float alpha = 1;
+    if (useVoiceChevrons) {
+      acceptChevron.setAlpha(alpha);
+      declineChevron.setAlpha(alpha);
+    }
     swipeToAnswerText.animate().alpha(alpha);
     contactPuckContainer.animate().alpha(alpha);
     contactPuckBackground.animate().alpha(alpha);
@@ -708,7 +749,7 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
       return;
     }
 
-    lockBounceAnim = createBreatheAnimation();
+    lockBounceAnim = createIdleAnimation();
 
     answerHint.onBounceStart();
     lockBounceAnim.addListener(
@@ -728,7 +769,7 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
               // If this is the first time repeating the animation, we should recreate it so its
               // starting values will be correct
               if (firstPass) {
-                lockBounceAnim = createBreatheAnimation();
+                lockBounceAnim = createIdleAnimation();
                 lockBounceAnim.addListener(this);
               }
               firstPass = false;
@@ -738,6 +779,33 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
           }
         });
     lockBounceAnim.start();
+  }
+
+  private Animator createIdleAnimation() {
+    if (!useVoiceChevrons) {
+      return createBreatheAnimation();
+    }
+
+    swipeToAnswerText.setTranslationY(0f);
+    swipeToRejectText.setTranslationY(0f);
+    swipeToRejectText.setAlpha(1f);
+    contactPuckContainer.setTranslationY(0f);
+    float distance = DpUtil.dpToPx(requireContext(), 5);
+    AnimatorSet pulse = new AnimatorSet();
+    pulse.playTogether(
+        createChevronPulse(acceptChevron, -distance, 0),
+        createChevronPulse(declineChevron, distance, 160));
+    return pulse;
+  }
+
+  private Animator createChevronPulse(View arrow, float distance, long delay) {
+    ObjectAnimator pulse = ObjectAnimator.ofPropertyValuesHolder(arrow,
+        PropertyValuesHolder.ofFloat(View.ALPHA, .58f, 1f, .58f),
+        PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, 0f, distance, 0f));
+    pulse.setDuration(1160);
+    pulse.setStartDelay(delay);
+    pulse.setInterpolator(new FastOutSlowInInterpolator());
+    return pulse;
   }
 
   private Animator createBreatheAnimation() {
@@ -1055,8 +1123,23 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
   private void clearSwipeToAnswerUi() {
     LogUtil.i("FlingUpDownMethod.clearSwipeToAnswerUi", "Clear swipe animation.");
     endAnimation();
-    swipeToAnswerText.setVisibility(View.GONE);
-    contactPuckContainer.setVisibility(View.GONE);
+    if (swipeToAnswerText.isShown()) {
+      swipeToAnswerText.setVisibility(View.INVISIBLE);
+    }
+    if (swipeToRejectText.isShown()) {
+      swipeToRejectText.setVisibility(View.INVISIBLE);
+    }
+    acceptChevron.setVisibility(View.INVISIBLE);
+    declineChevron.setVisibility(View.INVISIBLE);
+    if (keepAcceptedPuck) {
+      contactPuckBackground.setBackgroundTintList(
+          ColorStateList.valueOf(requireContext().getColor(R.color.call_accept_background)));
+      contactPuckIcon.setAlpha(1f);
+      contactPuckIcon.setImageTintList(ColorStateList.valueOf(
+          requireContext().getColor(android.R.color.white)));
+    } else {
+      contactPuckContainer.setVisibility(View.GONE);
+    }
   }
 
   private void endAnimation() {
@@ -1118,9 +1201,11 @@ public class FlingUpDownMethod extends AnswerMethod implements OnProgressChanged
   }
 
   private void performAccept() {
+    if (animationState == AnimationState.COMPLETED) {
+      return;
+    }
     LogUtil.i("FlingUpDownMethod.performAccept", null);
-    swipeToAnswerText.setVisibility(View.GONE);
-    contactPuckContainer.setVisibility(View.GONE);
+    keepAcceptedPuck = useVoiceChevrons;
 
     // Complete the animation loop.
     setAnimationState(AnimationState.COMPLETED);

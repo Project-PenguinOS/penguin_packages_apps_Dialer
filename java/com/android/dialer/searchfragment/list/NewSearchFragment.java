@@ -54,6 +54,7 @@ import com.android.dialer.common.FragmentUtils;
 import com.android.dialer.common.LogUtil;
 import com.android.dialer.common.concurrent.ThreadUtil;
 import com.android.dialer.precall.PreCall;
+import com.android.dialer.searchfragment.calllog.CallLogSearchCursorLoader;
 import com.android.dialer.searchfragment.common.RowClickListener;
 import com.android.dialer.searchfragment.common.SearchCursor;
 import com.android.dialer.searchfragment.cp2.SearchContactsCursorLoader;
@@ -95,11 +96,14 @@ public final class NewSearchFragment extends Fragment
 
   private static final int DIRECTORY_CONTACTS_LOADER_ID = 3;
 
+  private static final int CALL_LOG_LOADER_ID = 4;
+
   private static final String KEY_QUERY = "key_query";
   private static final String KEY_CALL_INITIATION_TYPE = "key_call_initiation_type";
 
   private EmptyContentView emptyContentView;
   private RecyclerView recyclerView;
+  private int bottomInset;
   private SearchAdapter adapter;
   private String query;
   // Raw query number from dialpad, which may contain special character such as "+". This is used
@@ -179,7 +183,25 @@ public final class NewSearchFragment extends Fragment
           }
         });
     recyclerView.setOnTouchListener(this);
+    applyBottomInset();
     recyclerView.setAdapter(adapter);
+    adapter.registerAdapterDataObserver(
+        new RecyclerView.AdapterDataObserver() {
+          @Override
+          public void onChanged() {
+            showNoResults();
+          }
+
+          @Override
+          public void onItemRangeInserted(int start, int count) {
+            showNoResults();
+          }
+
+          @Override
+          public void onItemRangeRemoved(int start, int count) {
+            showNoResults();
+          }
+        });
 
     if (!PermissionsUtil.hasContactsReadPermissions(getContext())) {
       emptyContentView.setDescription(R.string.new_permission_no_search);
@@ -189,6 +211,10 @@ public final class NewSearchFragment extends Fragment
       emptyContentView.setVisibility(View.VISIBLE);
     } else {
       initLoaders();
+    }
+
+    if (PermissionsUtil.hasCallLogReadPermissions(getContext())) {
+      LoaderManager.getInstance(this).initLoader(CALL_LOG_LOADER_ID, null, this);
     }
 
     if (savedInstanceState != null) {
@@ -233,6 +259,8 @@ public final class NewSearchFragment extends Fragment
       return new DirectoriesCursorLoader(getContext());
     } else if (id == DIRECTORY_CONTACTS_LOADER_ID) {
       return new DirectoryContactsCursorLoader(getContext(), query, directories);
+    } else if (id == CALL_LOG_LOADER_ID) {
+      return new CallLogSearchCursorLoader(getContext(), query);
     } else {
       throw new IllegalStateException("Invalid loader id: " + id);
     }
@@ -249,6 +277,9 @@ public final class NewSearchFragment extends Fragment
 
     if (loader instanceof SearchContactsCursorLoader) {
       adapter.setContactsCursor((SearchCursor) cursor);
+
+    } else if (loader instanceof CallLogSearchCursorLoader) {
+      adapter.setCallLogCursor((SearchCursor) cursor);
 
     } else if (loader instanceof NearbyPlacesCursorLoader) {
       adapter.setNearbyPlacesCursor((SearchCursor) cursor);
@@ -272,11 +303,45 @@ public final class NewSearchFragment extends Fragment
     LogUtil.i("NewSearchFragment.onLoaderReset", "Loader reset: " + loader);
     if (loader instanceof SearchContactsCursorLoader) {
       adapter.setContactsCursor(null);
+    } else if (loader instanceof CallLogSearchCursorLoader) {
+      adapter.setCallLogCursor(null);
     } else if (loader instanceof NearbyPlacesCursorLoader) {
       adapter.setNearbyPlacesCursor(null);
     } else if (loader instanceof DirectoryContactsCursorLoader) {
       adapter.setDirectoryContactsCursor(null);
     }
+  }
+
+  /** Room at the end of the list for what floats over its bottom, such as the search field. */
+  public void setBottomInset(int inset) {
+    bottomInset = inset;
+    applyBottomInset();
+  }
+
+  private void applyBottomInset() {
+    if (recyclerView != null && recyclerView.getPaddingBottom() != bottomInset) {
+      // The list still reaches the bottom edge and scrolls under the field.
+      recyclerView.setClipToPadding(bottomInset == 0);
+      recyclerView.setPadding(
+          recyclerView.getPaddingLeft(),
+          recyclerView.getPaddingTop(),
+          recyclerView.getPaddingRight(),
+          bottomInset);
+    }
+  }
+
+  private void showNoResults() {
+    if (emptyContentView == null || !PermissionsUtil.hasContactsReadPermissions(getContext())) {
+      return;
+    }
+    boolean none = !TextUtils.isEmpty(query) && adapter.getItemCount() == 0;
+    if (none) {
+      emptyContentView.setGravity(android.view.Gravity.CENTER);
+      emptyContentView.setImage(EmptyContentView.NO_IMAGE);
+      emptyContentView.setDescription(R.string.search_no_results);
+      emptyContentView.setActionLabel(EmptyContentView.NO_LABEL);
+    }
+    emptyContentView.setVisibility(none ? View.VISIBLE : View.GONE);
   }
 
   public void setRawNumber(String rawNumber) {
@@ -293,6 +358,7 @@ public final class NewSearchFragment extends Fragment
       loadCp2ContactsCursor();
       loadNearbyPlacesCursor();
       loadDirectoryContactsCursors();
+      showNoResults();
     }
   }
 

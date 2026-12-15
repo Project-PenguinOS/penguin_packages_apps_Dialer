@@ -133,6 +133,21 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
   // Dialpad and Search
   private MainDialpadFragmentHost dialpadFragmentHostInterface;
   private MainSearchController searchController;
+
+  // Search field in the bottom bar.
+  private boolean bottomSearchOpen;
+  private boolean bottomSearchKeyboardShown;
+  private float bottomSearchProgress;
+  private float bottomSearchKeyboard;
+  private int topViewVisibility = View.GONE;
+  private View bottomSearchRoot;
+  private View bottomSearchBar;
+  private View bottomSearchView;
+  private android.widget.EditText bottomSearchField;
+  @Nullable private GlassPanel bottomSearchPanel;
+  @Nullable private Object bottomSearchBack;
+  private android.animation.ValueAnimator bottomSearchAnimator;
+  private android.animation.ValueAnimator bottomKeyboardAnimator;
   @Nullable private OnBackPressedCallback searchBackCallback;
   private MainOnDialpadQueryChangedListener onDialpadQueryChangedListener;
   private MainDialpadListener dialpadListener;
@@ -145,6 +160,11 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
   // Call Log
   private MainCallLogHost callLogHostInterface;
   private MainCallLogFragmentListener callLogFragmentListener;
+  @Nullable private Runnable updateBarWidth;
+  private float barCollapse;
+  private boolean barCollapseTarget;
+  private int barPillWidth;
+  @Nullable private android.animation.ValueAnimator barAnimator;
 
   // Speed Dial
   private MainSpeedDialFragmentHost speedDialFragmentHost;
@@ -199,7 +219,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
    * The bar spans the width like the Lab's, and makes room for the round search button on the
    * tabs that show it.
    */
-  private static void keepBarBesideSearch(View bar, View search) {
+  private void keepBarBesideSearch(View bar, View search) {
     android.content.res.Resources res = bar.getResources();
     int margin = res.getDimensionPixelSize(R.dimen.dialer_glass_bar_margin);
     int besideSearch =
@@ -210,6 +230,13 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
         () -> {
           ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
           int end = search.getVisibility() == View.VISIBLE ? besideSearch : margin;
+          if (barCollapse > 0f) {
+            int collapsedEnd =
+                ((View) bar.getParent()).getWidth() - lp.getMarginStart() - barPillWidth;
+            if (collapsedEnd > end) {
+              end = Math.round(end + (collapsedEnd - end) * barCollapse);
+            }
+          }
           if (lp.getMarginEnd() != end) {
             lp.setMarginEnd(end);
             bar.setLayoutParams(lp);
@@ -217,6 +244,428 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
         };
     update.run();
     search.getViewTreeObserver().addOnGlobalLayoutListener(update::run);
+    updateBarWidth = update;
+  }
+
+  /** Shrinks the bar to the current tab while a list scrolls down, as Penguin Laboratory's. */
+  private void collapseBar(boolean collapse) {
+    if (bottomNav == null || updateBarWidth == null || barCollapseTarget == collapse) {
+      return;
+    }
+    // The tabs slide under the pill's left edge; right-to-left layouts keep the full bar.
+    if (!collapse && bottomSearchOpen) {
+      return;
+    }
+    if (collapse
+        && (bottomNav.getVisibility() != View.VISIBLE
+            || (searchController.isInSearch() && !bottomSearchOpen)
+            || bottomNav.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL)) {
+      return;
+    }
+    barCollapseTarget = collapse;
+    if (collapse && barCollapse == 0f) {
+      barPillWidth = bottomNav.collapsedWidth();
+    }
+    if (barAnimator != null) {
+      barAnimator.cancel();
+    }
+    android.animation.ValueAnimator animator =
+        android.animation.ValueAnimator.ofFloat(barCollapse, collapse ? 1f : 0f);
+    animator.setDuration(
+        activity.getResources().getInteger(android.R.integer.config_mediumAnimTime));
+    animator.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+    animator.addUpdateListener(
+        a -> {
+          barCollapse = (float) a.getAnimatedValue();
+          bottomNav.setCollapseProgress(barCollapse);
+          updateBarWidth.run();
+        });
+    barAnimator = animator;
+    animator.start();
+  }
+
+  /**
+   * Search as on iOS: the bar shrinks to the current tab and the search button stretches into a
+   * field beside it, which rides above the keyboard while typing. The current screen stays until
+   * something is typed, then the results cover it.
+   */
+  private void setUpBottomSearch(
+      View rootLayout, View bar, View search, @Nullable GlassPanel panel) {
+    bottomSearchRoot = rootLayout;
+    bottomSearchBar = bar;
+    bottomSearchView = search;
+    bottomSearchPanel = panel;
+    bottomSearchField = search.findViewById(R.id.search_field_main);
+    View close = search.findViewById(R.id.search_close_main);
+    close.setOnClickListener(v -> searchController.onSearchBackButtonClicked());
+    bottomSearchField.setOnEditorActionListener(
+        (v, actionId, event) -> {
+          hideBottomSearchKeyboard();
+          return true;
+        });
+    bottomSearchField.addTextChangedListener(
+        new android.text.TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(android.text.Editable s) {
+            if (bottomSearchOpen) {
+              searchController.onSearchQueryUpdated(s.toString());
+              showSearchResults(s.length() > 0);
+            }
+          }
+        });
+    bottomSearchField.setOnKeyListener(
+        (v, keyCode, event) -> {
+          if (keyCode == android.view.KeyEvent.KEYCODE_BACK
+              && event.getAction() == android.view.KeyEvent.ACTION_UP
+              && bottomSearchOpen) {
+            searchController.onBackPressed();
+            return true;
+          }
+          return false;
+        });
+    if (panel != null) {
+      panel.setImeListener(this::onBottomSearchKeyboard);
+      panel.setMoveListener(this::updateSearchInset);
+    } else {
+      search.setWindowInsetsAnimationCallback(
+          new android.view.WindowInsetsAnimation.Callback(
+              android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @Override
+            public android.view.WindowInsets onProgress(
+                android.view.WindowInsets insets,
+                java.util.List<android.view.WindowInsetsAnimation> running) {
+              liftBottomSearch(insets);
+              return insets;
+            }
+
+            @Override
+            public android.view.WindowInsetsAnimation.Bounds onStart(
+                android.view.WindowInsetsAnimation animation,
+                android.view.WindowInsetsAnimation.Bounds bounds) {
+              android.view.WindowInsets insets = search.getRootWindowInsets();
+              if (insets != null
+                  && (animation.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) {
+                onBottomSearchKeyboard(
+                    bottomSearchOpen && insets.isVisible(android.view.WindowInsets.Type.ime()));
+              }
+              return bounds;
+            }
+
+            @Override
+            public void onEnd(android.view.WindowInsetsAnimation animation) {
+              android.view.WindowInsets insets = search.getRootWindowInsets();
+              if (insets != null) {
+                liftBottomSearch(insets);
+                onBottomSearchKeyboard(
+                    bottomSearchOpen && insets.isVisible(android.view.WindowInsets.Type.ime()));
+              }
+            }
+          });
+    }
+    rootLayout.addOnLayoutChangeListener(
+        (v, l, t, r, b, ol, ot, or, ob) -> {
+          if (bottomSearchOpen) {
+            updateBottomSearchWidth();
+          }
+        });
+    searchController.setInlineSearch(
+        new MainSearchController.InlineSearch() {
+          @Override
+          public void open(String query) {
+            openBottomSearch(query);
+          }
+
+          @Override
+          public void close() {
+            closeBottomSearch();
+          }
+
+          @Override
+          public void hideKeyboard() {
+            hideBottomSearchKeyboard();
+          }
+        });
+  }
+
+  private void openBottomSearch(String query) {
+    if (bottomSearchOpen) {
+      focusBottomSearch();
+      return;
+    }
+    bottomSearchOpen = true;
+    View topView = activity.findViewById(R.id.top_view);
+    topViewVisibility = topView.getVisibility();
+    bottomNav.setVisibility(View.VISIBLE);
+    bottomSearchView.setVisibility(View.VISIBLE);
+    collapseBar(true);
+    View close = bottomSearchView.findViewById(R.id.search_close_main);
+    bottomSearchField.setVisibility(View.VISIBLE);
+    close.setVisibility(View.VISIBLE);
+    bottomSearchField.setText(query);
+    bottomSearchField.setSelection(bottomSearchField.length());
+    showSearchResults(!query.isEmpty());
+    if (bottomSearchPanel != null) {
+      bottomSearchPanel.setFocusable(true);
+      bottomSearchPanel.setFollowIme(true);
+      if (android.os.Build.VERSION.SDK_INT >= 33) {
+        // The field's window has the focus, so back reaches it rather than the activity.
+        android.window.OnBackInvokedDispatcher dispatcher =
+            bottomSearchField.findOnBackInvokedDispatcher();
+        if (dispatcher != null) {
+          android.window.OnBackInvokedCallback callback = searchController::onBackPressed;
+          dispatcher.registerOnBackInvokedCallback(
+              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+          bottomSearchBack = callback;
+        }
+      }
+    }
+    animateBottomSearch(1f);
+    focusBottomSearch();
+  }
+
+  private void closeBottomSearch() {
+    if (!bottomSearchOpen) {
+      return;
+    }
+    hideBottomSearchKeyboard();
+    bottomSearchOpen = false;
+    bottomSearchField.clearFocus();
+    if (bottomSearchPanel != null) {
+      if (bottomSearchBack != null && android.os.Build.VERSION.SDK_INT >= 33) {
+        android.window.OnBackInvokedDispatcher dispatcher =
+            bottomSearchField.findOnBackInvokedDispatcher();
+        if (dispatcher != null) {
+          dispatcher.unregisterOnBackInvokedCallback(
+              (android.window.OnBackInvokedCallback) bottomSearchBack);
+        }
+      }
+      bottomSearchBack = null;
+      bottomSearchPanel.setFollowIme(false);
+      bottomSearchPanel.setFocusable(false);
+    }
+    bottomSearchView.setTranslationY(0);
+    activity.findViewById(R.id.top_view).setVisibility(topViewVisibility);
+    searchController.setInlineBottomInset(0);
+    onBottomSearchKeyboard(false);
+    animateBottomSearch(0f);
+    collapseBar(false);
+  }
+
+  private void focusBottomSearch() {
+    android.view.inputmethod.InputMethodManager imm =
+        activity.getSystemService(android.view.inputmethod.InputMethodManager.class);
+    Runnable focus =
+        () -> {
+          bottomSearchField.requestFocus();
+          bottomSearchField.setSelection(bottomSearchField.length());
+          imm.showSoftInput(bottomSearchField, 0);
+        };
+    if (bottomSearchField.getWidth() > 0) {
+      focus.run();
+      return;
+    }
+    // The field starts with no width inside the round button, and a view without a size loses
+    // the focus at layout (so the cursor never shows). Focus it once it has widened.
+    bottomSearchField.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          @Override
+          public void onLayoutChange(
+              View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            if (r - l <= 0) {
+              return;
+            }
+            v.removeOnLayoutChangeListener(this);
+            if (bottomSearchOpen) {
+              v.post(focus);
+            }
+          }
+        });
+  }
+
+  private void hideBottomSearchKeyboard() {
+    android.view.inputmethod.InputMethodManager imm =
+        activity.getSystemService(android.view.inputmethod.InputMethodManager.class);
+    imm.hideSoftInputFromWindow(bottomSearchField.getWindowToken(), 0);
+  }
+
+  /** Empty, the current screen stays; once typed, the results cover it. */
+  private void showSearchResults(boolean show) {
+    // The fragment's own view, so hiding the fragment later doesn't fight this.
+    ViewGroup results = activity.findViewById(R.id.search_fragment_container);
+    for (int i = 0; i < results.getChildCount(); i++) {
+      results.getChildAt(i).setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+    }
+    activity.findViewById(R.id.top_view).setVisibility(show ? View.GONE : topViewVisibility);
+  }
+
+  private void onBottomSearchKeyboard(boolean shown) {
+    if (bottomSearchKeyboardShown == shown) {
+      return;
+    }
+    bottomSearchKeyboardShown = shown;
+    if (bottomKeyboardAnimator != null) {
+      bottomKeyboardAnimator.cancel();
+    }
+    android.animation.ValueAnimator animator =
+        android.animation.ValueAnimator.ofFloat(bottomSearchKeyboard, shown ? 1f : 0f);
+    animator.setDuration(
+        activity.getResources().getInteger(android.R.integer.config_shortAnimTime));
+    animator.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+    animator.addUpdateListener(
+        a -> {
+          bottomSearchKeyboard = (float) a.getAnimatedValue();
+          updateBottomSearchWidth();
+        });
+    bottomKeyboardAnimator = animator;
+    animator.start();
+  }
+
+  private void animateBottomSearch(float target) {
+    if (bottomSearchAnimator != null) {
+      bottomSearchAnimator.cancel();
+    }
+    android.animation.ValueAnimator animator =
+        android.animation.ValueAnimator.ofFloat(bottomSearchProgress, target);
+    animator.setDuration(
+        activity.getResources().getInteger(android.R.integer.config_mediumAnimTime));
+    animator.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+    animator.addUpdateListener(
+        a -> {
+          bottomSearchProgress = (float) a.getAnimatedValue();
+          updateBottomSearchWidth();
+        });
+    animator.addListener(
+        new android.animation.AnimatorListenerAdapter() {
+          @Override
+          public void onAnimationEnd(android.animation.Animator animation) {
+            if (bottomSearchProgress == 0f && !bottomSearchOpen) {
+              bottomSearchField.setVisibility(View.GONE);
+              bottomSearchView.findViewById(R.id.search_close_main).setVisibility(View.GONE);
+              bottomSearchField.setText("");
+            }
+          }
+        });
+    bottomSearchAnimator = animator;
+    animator.start();
+  }
+
+  /**
+   * Sizes the field between the round button (closed), the space beside the shrunken tab bar
+   * (open) and the full width (typing, with the tab bar hidden).
+   */
+  private void updateBottomSearchWidth() {
+    android.content.res.Resources res = bottomSearchView.getResources();
+    int margin = res.getDimensionPixelSize(R.dimen.dialer_glass_bar_margin);
+    int button = res.getDimensionPixelSize(R.dimen.dialer_glass_bar_height);
+    int gap = res.getDimensionPixelSize(R.dimen.dialer_glass_bar_gap);
+    int full = Math.max(button, bottomSearchRoot.getWidth() - 2 * margin);
+    // Right-to-left keeps the full tab bar, so the field covers it instead of sitting beside it.
+    boolean beside =
+        bottomNav.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL && barPillWidth > 0;
+    int besideWidth = beside ? Math.max(button, full - barPillWidth - gap) : full;
+    float hideBar = beside ? bottomSearchKeyboard : bottomSearchProgress;
+    float open = besideWidth + (full - besideWidth) * bottomSearchKeyboard;
+    int width = Math.round(button + (open - button) * bottomSearchProgress);
+    ViewGroup.LayoutParams lp = bottomSearchView.getLayoutParams();
+    if (lp.width != width) {
+      lp.width = width;
+      bottomSearchView.setLayoutParams(lp);
+    }
+    bottomSearchView.findViewById(R.id.search_close_main).setAlpha(bottomSearchProgress);
+    bottomSearchBar.setAlpha(1f - hideBar);
+    updateSearchInset();
+  }
+
+  /** Without glass windows the field is in the activity, which doesn't resize for the keyboard. */
+  private void liftBottomSearch(android.view.WindowInsets insets) {
+    if (!bottomSearchOpen) {
+      bottomSearchView.setTranslationY(0);
+      return;
+    }
+    int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+    ViewGroup.MarginLayoutParams lp =
+        (ViewGroup.MarginLayoutParams) bottomSearchView.getLayoutParams();
+    int base = bottomSearchRoot.getPaddingBottom() + lp.bottomMargin;
+    int gap = bottomSearchView.getResources().getDimensionPixelSize(R.dimen.dialer_glass_bar_gap);
+    bottomSearchView.setTranslationY(-Math.max(0, ime + gap - base));
+    updateSearchInset();
+  }
+
+  /** Keeps the results' end above the field (and the keyboard under it). */
+  private void updateSearchInset() {
+    if (!bottomSearchOpen) {
+      return;
+    }
+    int fieldBottom;
+    if (bottomSearchPanel != null) {
+      fieldBottom = bottomSearchPanel.getBottomOffset();
+    } else {
+      ViewGroup.MarginLayoutParams lp =
+          (ViewGroup.MarginLayoutParams) bottomSearchView.getLayoutParams();
+      fieldBottom =
+          bottomSearchRoot.getPaddingBottom()
+              + lp.bottomMargin
+              - Math.round(bottomSearchView.getTranslationY());
+    }
+    int gap = bottomSearchView.getResources().getDimensionPixelSize(R.dimen.dialer_glass_bar_gap);
+    searchController.setInlineBottomInset(
+        Math.max(
+            0,
+            fieldBottom + bottomSearchView.getHeight() + gap
+                - bottomSearchRoot.getPaddingBottom()));
+  }
+
+  /** Watches the lists in each tab so scrolling them shrinks and restores the bar. */
+  private void watchListScrolling() {
+    int threshold = Math.round(4 * activity.getResources().getDisplayMetrics().density);
+    androidx.recyclerview.widget.RecyclerView.OnScrollListener listener =
+        new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+          @Override
+          public void onScrolled(
+              androidx.recyclerview.widget.RecyclerView list, int dx, int dy) {
+            if (list.getScrollState()
+                == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) {
+              return;
+            }
+            if (dy > threshold) {
+              collapseBar(true);
+            } else if (dy < -threshold) {
+              collapseBar(false);
+            }
+          }
+        };
+    activity
+        .getSupportFragmentManager()
+        .registerFragmentLifecycleCallbacks(
+            new FragmentManager.FragmentLifecycleCallbacks() {
+              @Override
+              public void onFragmentViewCreated(
+                  FragmentManager fm, Fragment fragment, View view, Bundle savedInstanceState) {
+                addScrollListener(view, listener);
+              }
+            },
+            true);
+  }
+
+  private static void addScrollListener(
+      View view, androidx.recyclerview.widget.RecyclerView.OnScrollListener listener) {
+    if (view instanceof androidx.recyclerview.widget.RecyclerView) {
+      androidx.recyclerview.widget.RecyclerView list =
+          (androidx.recyclerview.widget.RecyclerView) view;
+      list.removeOnScrollListener(listener);
+      list.addOnScrollListener(listener);
+    } else if (view instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) view;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        addScrollListener(group.getChildAt(i), listener);
+      }
+    }
   }
 
   private void initLayout(Bundle savedInstanceState) {
@@ -283,7 +732,16 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
         activity.findViewById(R.id.search_background_main),
         activity.findViewById(R.id.search_magnifying_glass_main));
     toolbar.setSearchBarListener(searchController);
-    activity.findViewById(R.id.search_magnifying_glass_main).setOnClickListener(v -> searchController.onSearchBarClicked());
+    activity
+        .findViewById(R.id.search_magnifying_glass_main)
+        .setOnClickListener(
+            v -> {
+              if (bottomSearchOpen) {
+                focusBottomSearch();
+              } else {
+                searchController.onSearchBarClicked();
+              }
+            });
     bottomNav.setOnLeaveKeypadListener(searchController::leaveKeypad);
 
     OnBackPressedCallback searchBackCallback =
@@ -310,26 +768,38 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
     this.searchBackCallback = searchBackCallback;
 
     View rootLayout = activity.findViewById(R.id.root_layout);
-    View dialpadContainer = activity.findViewById(R.id.dialpad_fragment_container);
-    int barMarginBottom = ((ViewGroup.MarginLayoutParams) blurView.getLayoutParams()).bottomMargin;
-    blurView.addOnLayoutChangeListener(
-        (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-          int reserved = v.getHeight() + barMarginBottom + rootLayout.getPaddingBottom();
-          if (dialpadContainer.getPaddingBottom() != reserved) {
-            dialpadContainer.setPadding(0, 0, 0, reserved);
-          }
-        });
 
     eightbitlab.com.blurview.BlurView searchBackground =
         activity.findViewById(R.id.search_background_main);
     LiquidGlass.install(searchBackground, target, windowBackground);
     keepBarBesideSearch(blurView, searchBackground);
+    bottomNav.setOnExpandRequestedListener(
+        () -> {
+          if (bottomSearchOpen) {
+            searchController.onSearchBackButtonClicked();
+          } else {
+            collapseBar(false);
+          }
+        });
+    watchListScrolling();
     bottomNav.setBackground(null);
+    // Search and multiselect hide the tabs; take the glass pill around them away too.
+    bottomNav
+        .getViewTreeObserver()
+        .addOnGlobalLayoutListener(
+            () -> {
+              int visibility = bottomNav.getVisibility();
+              if (blurView.getVisibility() != visibility) {
+                blurView.setVisibility(visibility);
+              }
+            });
     activity.findViewById(R.id.bottom_gradient_shadow).setVisibility(View.GONE);
+    GlassPanel searchPanel = null;
     if (glassWindows) {
       GlassPanel.host(activity, rootLayout, blurView);
-      GlassPanel.host(activity, rootLayout, searchBackground);
+      searchPanel = GlassPanel.host(activity, rootLayout, searchBackground);
     }
+    setUpBottomSearch(rootLayout, blurView, searchBackground, searchPanel);
 
     ((ViewGroup) rootLayout).setClipToPadding(false);
     View blurTarget = activity.findViewById(R.id.main_content_blur_target);

@@ -47,6 +47,14 @@
       android:id="@+id/contactgrid_spamIcon"
       style="@style/BottomRowIcon"
       android:src="@drawable/quantum_ic_report_vd_theme_24"/>
+  <TextView
+      android:id="@+id/contactgrid_call_transport"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginEnd="8dp"
+      android:textAppearance="@style/Dialer.Incall.TextAppearance"
+      android:textStyle="bold"
+      android:visibility="gone"/>
   <ViewAnimator
       android:id="@+id/contactgrid_bottom_text_switcher"
       android:layout_width="wrap_content"

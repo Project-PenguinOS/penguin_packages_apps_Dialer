@@ -90,7 +90,7 @@ public class TopRow {
         label = getLabelForIncoming(context, state);
         // Show phone number if it's not displayed in name (center row) or location field (bottom
         // row).
-        if (shouldShowNumber(primaryInfo, true /* isIncoming */)) {
+        if (shouldShowNumber(context, primaryInfo, true /* isIncoming */)) {
           label = TextUtils.concat(label, " ", spanDisplayNumber(primaryInfo.number()));
         }
       }
@@ -109,7 +109,7 @@ public class TopRow {
     } else if (state.state() == DialerCallState.ACTIVE && state.isRemotelyHeld()) {
       label = context.getString(R.string.incall_remotely_held);
     } else if (state.state() == DialerCallState.ACTIVE
-        && shouldShowNumber(primaryInfo, false /* isIncoming */)) {
+        && shouldShowNumber(context, primaryInfo, false /* isIncoming */)) {
       label = spanDisplayNumber(primaryInfo.number());
     } else if (state.state() == DialerCallState.CALL_PENDING
         && !TextUtils.isEmpty(state.customLabel())) {
@@ -128,8 +128,13 @@ public class TopRow {
         BidiFormatter.getInstance().unicodeWrap(displayNumber, TextDirectionHeuristics.LTR));
   }
 
-  private static boolean shouldShowNumber(PrimaryInfo primaryInfo, boolean isIncoming) {
+  private static boolean shouldShowNumber(
+      Context context, PrimaryInfo primaryInfo, boolean isIncoming) {
     if (primaryInfo.nameIsNumber()) {
+      return false;
+    }
+    if (BottomRow.isSavedContact(primaryInfo)
+        && com.android.dialer.util.GlassSettings.hideSavedContactNumbers(context)) {
       return false;
     }
     // Don't show number since it's already shown in bottom row of incoming screen if there is no

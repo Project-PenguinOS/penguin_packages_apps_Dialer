@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The PenguinOS Project
+  ~ SPDX-License-Identifier: Apache-2.0
+  -->
+<resources>
+  <!-- Keeps light text readable over the caller photo. -->
+  <color name="incoming_photo_backdrop_scrim">#80000000</color>
+  <dimen name="incoming_photo_backdrop_blur">4dp</dimen>
+</resources>

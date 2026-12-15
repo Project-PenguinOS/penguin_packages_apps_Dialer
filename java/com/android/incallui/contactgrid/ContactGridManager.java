@@ -81,6 +81,7 @@ public class ContactGridManager {
   private final ImageView spamIconImageView;
   private final ViewAnimator bottomTextSwitcher;
   private final BidiTextView bottomTextView;
+  @Nullable private final TextView transportView;
   private final Chronometer bottomTimerView;
   private final Space topRowSpace;
   private int avatarSize;
@@ -115,6 +116,7 @@ public class ContactGridManager {
     spamIconImageView = view.findViewById(R.id.contactgrid_spamIcon);
     bottomTextSwitcher = view.findViewById(R.id.contactgrid_bottom_text_switcher);
     bottomTextView = view.findViewById(R.id.contactgrid_bottom_text);
+    transportView = view.findViewById(R.id.contactgrid_call_transport);
     bottomTimerView = view.findViewById(R.id.contactgrid_bottom_timer);
     topRowSpace = view.findViewById(R.id.contactgrid_top_row_space);
 
@@ -351,6 +353,14 @@ public class ContactGridManager {
    */
   private void updateBottomRow() {
     BottomRow.Info info = BottomRow.getInfo(context, primaryCallState, primaryInfo);
+
+    if (transportView != null) {
+      int transport = primaryCallState.transportLabel();
+      if (transport != 0) {
+        transportView.setText(transport);
+      }
+      transportView.setVisibility(transport != 0 ? View.VISIBLE : View.GONE);
+    }
 
     bottomTextView.setText(info.label);
     bottomTextView.setAllCaps(info.isSpamIconVisible);

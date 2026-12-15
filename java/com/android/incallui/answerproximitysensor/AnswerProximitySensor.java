@@ -63,8 +63,8 @@ public class AnswerProximitySensor
       return false;
     }
 
-    if (isDefaultDisplayOn(context)) {
-      LogUtil.i("AnswerProximitySensor.shouldUse", "display is already on");
+    if (!isDefaultDisplayAsleep(context)) {
+      LogUtil.i("AnswerProximitySensor.shouldUse", "display is already lit");
       Trace.endSection();
       return false;
     }
@@ -101,10 +101,13 @@ public class AnswerProximitySensor
     }
   }
 
-  private static boolean isDefaultDisplayOn(Context context) {
+  private static boolean isDefaultDisplayAsleep(Context context) {
     Display display =
         context.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-    return display.getState() == Display.STATE_ON;
+    // During an ambient pulse the panel is already displaying content in STATE_DOZE.
+    return display != null
+        && (display.getState() == Display.STATE_OFF
+            || display.getState() == Display.STATE_DOZE_SUSPEND);
   }
 
   @Override

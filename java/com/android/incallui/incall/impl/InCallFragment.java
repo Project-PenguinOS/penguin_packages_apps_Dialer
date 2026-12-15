@@ -18,11 +18,22 @@
 package com.android.incallui.incall.impl;
 
 import android.Manifest;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.Manifest.permission;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
 import android.graphics.Insets;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -36,14 +47,18 @@ import android.view.View.OnClickListener;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.animation.AnimationUtils;
+import android.view.animation.Interpolator;
 import android.widget.ImageView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 
@@ -86,7 +101,8 @@ public class InCallFragment extends Fragment
         OnButtonGridCreatedListener {
 
   private final List<ButtonController> buttonControllers = new ArrayList<>();
-  private View endCallButton;
+  private ImageView endCallButton;
+  @Nullable private ValueAnimator endCallMorph;
   private InCallPaginator paginator;
   private LockableViewPager pager;
   private InCallPagerAdapter adapter;
@@ -229,6 +245,153 @@ public class InCallFragment extends Fragment
     return view;
   }
 
+  public void animateAnsweredCall(@Nullable Rect incomingPuck, @Nullable Rect incomingName) {
+    float offset = getResources().getDimension(R.dimen.incall_answer_control_offset);
+    View header = contactGridManager.getContainerView();
+    header.setAlpha(0f);
+    // The controls arrive while the answered handle rests where End will be.
+    animateAnswerControl(pager, offset, .96f, 220);
+    if (incomingPuck == null && incomingName == null) {
+      header.animate().alpha(1f).setDuration(160).start();
+      animateAnswerControl(endCallButton, offset * .6f, .88f, 50);
+      return;
+    }
+
+    endCallButton.setAlpha(0f);
+    View root = requireView();
+    OneShotPreDrawListener.add(root, () -> {
+      View name = root.findViewById(R.id.contactgrid_contact_name);
+      if (incomingName != null && name != null) {
+        int[] position = new int[2];
+        name.getLocationInWindow(position);
+        header.setTranslationY(incomingName.centerY() - position[1] - name.getHeight() / 2f);
+      }
+      header.animate().alpha(1f).translationY(0f).setDuration(210).start();
+      if (incomingPuck != null && endCallButton.getWidth() > 0 && endCallButton.getHeight() > 0) {
+        morphAnswerHandle(incomingPuck, header);
+      } else {
+        animateAnswerControl(endCallButton, offset * .6f, .88f, 50);
+      }
+    });
+  }
+
+  private void morphAnswerHandle(Rect incomingPuck, View header) {
+    ImageView button = endCallButton;
+    int[] position = new int[2];
+    button.getLocationInWindow(position);
+    float dx = incomingPuck.exactCenterX() - position[0] - button.getWidth() / 2f;
+    float endCenterY = position[1] + button.getHeight() / 2f;
+    int[] headerPosition = new int[2];
+    header.getLocationInWindow(headerPosition);
+    float clearHeaderY = headerPosition[1] + header.getHeight() + incomingPuck.height() / 2f;
+    float startCenterY = Math.max(incomingPuck.exactCenterY(), Math.min(clearHeaderY, endCenterY));
+    float dy = startCenterY - endCenterY;
+    // The handle arrives as a green circle, then widens into the red End pill. The pill is drawn
+    // behind an unscaled icon so the glyph is never stretched.
+    float startScale = (float) incomingPuck.height() / button.getHeight();
+    Drawable endBackground = button.getBackground();
+    Drawable endIcon = button.getDrawable();
+    MorphPill surface = new MorphPill();
+    int green = requireContext().getColor(R.color.call_accept_background);
+    int red = requireContext().getColor(R.color.incall_voice_end_fill);
+    surface.set(0f, green);
+    button.setBackground(surface);
+    button.setImageResource(R.drawable.quantum_ic_call_vd_theme_24);
+    button.setTranslationX(dx);
+    button.setTranslationY(dy);
+    button.setScaleX(startScale);
+    button.setScaleY(startScale);
+    button.setAlpha(1f);
+
+    ArgbEvaluator colors = new ArgbEvaluator();
+    Interpolator easing = AnimationUtils.loadInterpolator(
+        button.getContext(), android.R.interpolator.fast_out_slow_in);
+    ValueAnimator morph = ValueAnimator.ofFloat(0f, 1f);
+    morph.setDuration(600);
+    morph.addUpdateListener(animation -> {
+      float progress = (float) animation.getAnimatedValue();
+      // Drop to the End position, rest as a green circle, then widen and turn red.
+      float travel = easing.getInterpolation(Math.min(1f, progress / .2f));
+      float widen = easing.getInterpolation(Math.max(0f, (progress - .55f) / .45f));
+      button.setTranslationX(dx * (1f - travel));
+      button.setTranslationY(dy * (1f - travel));
+      float scale = startScale + (1f - startScale) * travel;
+      button.setScaleX(scale);
+      button.setScaleY(scale);
+      surface.set(widen, (int) colors.evaluate(widen, green, red));
+      if (widen >= .5f && button.getDrawable() != endIcon) {
+        button.setImageDrawable(endIcon);
+      }
+    });
+    morph.addListener(new AnimatorListenerAdapter() {
+      @Override
+      public void onAnimationEnd(Animator animation) {
+        button.setBackground(endBackground);
+        button.setImageDrawable(endIcon);
+        button.setTranslationX(0f);
+        button.setTranslationY(0f);
+        button.setScaleX(1f);
+        button.setScaleY(1f);
+        endCallMorph = null;
+      }
+    });
+    endCallMorph = morph;
+    morph.start();
+  }
+
+  /** A pill centred in its bounds that grows from a circle to the full width. */
+  private static final class MorphPill extends Drawable {
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF pill = new RectF();
+    private float widthFraction;
+
+    void set(float widthFraction, @ColorInt int color) {
+      this.widthFraction = widthFraction;
+      paint.setColor(color);
+      invalidateSelf();
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+      Rect bounds = getBounds();
+      float height = bounds.height();
+      float width = height + (bounds.width() - height) * widthFraction;
+      pill.set(bounds.exactCenterX() - width / 2f, bounds.top,
+          bounds.exactCenterX() + width / 2f, bounds.bottom);
+      canvas.drawRoundRect(pill, height / 2f, height / 2f, paint);
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+      paint.setAlpha(alpha);
+      invalidateSelf();
+    }
+
+    @Override
+    public void setColorFilter(ColorFilter colorFilter) {
+      paint.setColorFilter(colorFilter);
+      invalidateSelf();
+    }
+
+    @Override
+    public int getOpacity() {
+      return PixelFormat.TRANSLUCENT;
+    }
+  }
+
+  private void animateAnswerControl(View control, float offset, float scale, long delay) {
+    control.setAlpha(0f);
+    control.setScaleX(scale);
+    control.setScaleY(scale);
+    control.setTranslationY(offset);
+    control.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+        .setDuration(260)
+        .setStartDelay(delay)
+        .setInterpolator(AnimationUtils.loadInterpolator(
+            control.getContext(), android.R.interpolator.fast_out_slow_in))
+        .start();
+  }
+
   @Override
   public void onResume() {
     super.onResume();
@@ -272,6 +435,9 @@ public class InCallFragment extends Fragment
 
   @Override
   public void onDestroyView() {
+    if (endCallMorph != null) {
+      endCallMorph.cancel();
+    }
     super.onDestroyView();
     inCallScreenDelegate.onInCallScreenUnready();
   }
