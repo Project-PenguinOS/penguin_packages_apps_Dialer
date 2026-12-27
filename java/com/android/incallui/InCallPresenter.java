@@ -544,6 +544,7 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
     for (CanAddCallListener listener : canAddCallListeners) {
       listener.onCanAddCallChanged(canAddCall);
     }
+    updateCallNotification();
   }
 
   @Override
@@ -1670,9 +1671,14 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
     }
   }
 
-  @SuppressLint("MissingPermission")
   @Override
   public void onAudioStateChanged(CallAudioState audioState) {
+    updateCallNotification();
+  }
+
+  /** Refreshes the call notification, which only posts again when something it shows changed. */
+  @SuppressLint("MissingPermission")
+  public void updateCallNotification() {
     if (statusBarNotifier != null) {
       statusBarNotifier.updateNotification();
     }

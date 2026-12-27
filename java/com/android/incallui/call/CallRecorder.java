@@ -36,6 +36,7 @@ import com.android.dialer.callrecord.CallRecordingDataStore;
 import com.android.dialer.callrecord.ICallRecorderService;
 import com.android.dialer.callrecord.impl.CallRecorderService;
 import com.android.dialer.location.GeoUtil;
+import com.android.incallui.InCallPresenter;
 import com.android.incallui.call.state.DialerCallState;
 
 import org.xmlpull.v1.XmlPullParser;
@@ -140,6 +141,7 @@ public class CallRecorder implements CallList.Listener {
           l.onStartRecording();
         }
         updateRecordingProgressTask.run();
+        InCallPresenter.getInstance().updateCallNotification();
         return true;
       } else {
         Toast.makeText(context, R.string.call_recording_failed_message, Toast.LENGTH_SHORT)
@@ -208,6 +210,7 @@ public class CallRecorder implements CallList.Listener {
       l.onStopRecording();
     }
     handler.removeCallbacks(updateRecordingProgressTask);
+    InCallPresenter.getInstance().updateCallNotification();
   }
 
   //

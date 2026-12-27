@@ -27,9 +27,13 @@ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_ANSWER_V
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_DECLINE_INCOMING_CALL;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_DECLINE_VIDEO_UPGRADE_REQUEST;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_HANG_UP_ONGOING_CALL;
+import static com.android.incallui.NotificationBroadcastReceiver.ACTION_HOLD;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_MUTE;
+import static com.android.incallui.NotificationBroadcastReceiver.ACTION_START_RECORDING;
+import static com.android.incallui.NotificationBroadcastReceiver.ACTION_STOP_RECORDING;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_TURN_OFF_SPEAKER;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_TURN_ON_SPEAKER;
+import static com.android.incallui.NotificationBroadcastReceiver.ACTION_UNHOLD;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_UNMUTE;
 
 import android.Manifest;
@@ -48,6 +52,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Trace;
 import android.telecom.Call.Details;
 import android.telecom.CallAudioState;
@@ -69,6 +74,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresPermission;
 import androidx.annotation.StringRes;
 import androidx.core.content.res.ResourcesCompat;
+import androidx.core.os.UserManagerCompat;
 
 import com.android.contacts.common.ContactsUtils;
 import com.android.contacts.common.ContactsUtils.UserType;
@@ -83,12 +89,14 @@ import com.android.dialer.notification.NotificationChannelId;
 import com.android.dialer.theme.base.ThemeComponent;
 import com.android.dialer.util.CallTransport;
 import com.android.dialer.util.DrawableConverter;
+import com.android.dialer.util.IntentUtil;
 import com.android.incallui.ContactInfoCache.ContactCacheEntry;
 import com.android.incallui.ContactInfoCache.ContactInfoCacheCallback;
 import com.android.incallui.InCallPresenter.InCallState;
 import com.android.incallui.async.PausableExecutor;
 import com.android.incallui.audiomode.AudioModeProvider;
 import com.android.incallui.call.CallList;
+import com.android.incallui.call.CallRecorder;
 import com.android.incallui.call.DialerCall;
 import com.android.incallui.call.DialerCallListener;
 import com.android.incallui.call.TelecomAdapter;
@@ -118,6 +126,20 @@ public class StatusBarNotifier
   // This is non-interruptive, but otherwise behaves the same as NOTIFICATION_INCOMING_CALL
   private static final int NOTIFICATION_INCOMING_CALL_QUIET = 3;
 
+  // The island's call menu, read by System UI. A missing intent is not offered for this call.
+  private static final String EXTRA_MENU_ADD_CALL = "com.penguin.dialer.call.ADD_CALL";
+  private static final String EXTRA_MENU_CONTACT = "com.penguin.dialer.call.CONTACT";
+  private static final String EXTRA_MENU_RECORD = "com.penguin.dialer.call.RECORD";
+  private static final String EXTRA_MENU_RECORDING = "com.penguin.dialer.call.RECORDING";
+  private static final String EXTRA_MENU_HOLD = "com.penguin.dialer.call.HOLD";
+  private static final String EXTRA_MENU_HELD = "com.penguin.dialer.call.HELD";
+
+  private static final int MENU_ADD_CALL = 1;
+  private static final int MENU_RECORD = 1 << 1;
+  private static final int MENU_RECORD_READY = 1 << 2;
+  private static final int MENU_RECORDING = 1 << 3;
+  private static final int MENU_HOLD = 1 << 4;
+
   private static final long[] VIBRATE_PATTERN = new long[] {0, 1000, 1000};
 
   private final Context context;
@@ -132,6 +154,8 @@ public class StatusBarNotifier
   private String savedContentTitle;
   private CallAudioState savedCallAudioState;
   private Uri ringtone;
+  private int savedMenuOptions;
+  private Uri savedLookupUri;
   private StatusBarCallListener statusBarCallListener;
 
   public StatusBarNotifier(@NonNull Context context, @NonNull ContactInfoCache contactInfoCache) {
@@ -304,6 +328,12 @@ public class StatusBarNotifier
     }
     Trace.endSection(); // prepare work
 
+    final int menuOptions = getCallMenuOptions(call);
+    final boolean menuChanged =
+        savedMenuOptions != menuOptions || !Objects.equals(savedLookupUri, contactInfo.lookupUri);
+    savedMenuOptions = menuOptions;
+    savedLookupUri = contactInfo.lookupUri;
+
     if (!checkForChangeAndSaveData(
         iconResId,
         content.toString(),
@@ -313,7 +343,8 @@ public class StatusBarNotifier
         call.getVideoState(),
         notificationType,
         contactInfo.contactRingtoneUri,
-        callAudioState)) {
+        callAudioState)
+        && !menuChanged) {
       Trace.endSection();
       return;
     }
@@ -415,6 +446,9 @@ public class StatusBarNotifier
       addAcceptUpgradeRequestAction(builder);
     } else {
       createIncomingCallNotification(call, callState, callAudioState, builder);
+      if (hasHangup(callState)) {
+        builder.addExtras(createCallMenuExtras(call, contactInfo, menuOptions));
+      }
     }
 
 
@@ -858,6 +892,83 @@ public class StatusBarNotifier
     return state == DialerCallState.ACTIVE
         || state == DialerCallState.ONHOLD
         || DialerCallState.isDialing(state);
+  }
+
+  private int getCallMenuOptions(DialerCall call) {
+    if (!hasHangup(call.getState()) || !UserManagerCompat.isUserUnlocked(context)) {
+      return 0;
+    }
+    int options = 0;
+    if (TelecomAdapter.getInstance().canAddCall()) {
+      options |= MENU_ADD_CALL;
+    }
+    if (!call.can(Details.CAPABILITY_SWAP_CONFERENCE)
+        && call.can(Details.CAPABILITY_SUPPORT_HOLD)
+        && call.can(Details.CAPABILITY_HOLD)) {
+      options |= MENU_HOLD;
+    }
+    CallRecorder recorder = CallRecorder.getInstance();
+    if (call.getState() == DialerCallState.ACTIVE
+        && !call.isVideoCall()
+        && recorder.canRecordInCurrentCountry()) {
+      options |= MENU_RECORD;
+      if (CallButtonPresenter.canRecordWithoutAsking(context)) {
+        options |= MENU_RECORD_READY;
+      }
+      if (recorder.isRecording()) {
+        options |= MENU_RECORDING;
+      }
+    }
+    return options;
+  }
+
+  private Bundle createCallMenuExtras(
+      DialerCall call, ContactCacheEntry contactInfo, int options) {
+    Bundle extras = new Bundle();
+    if ((options & MENU_ADD_CALL) != 0) {
+      extras.putParcelable(
+          EXTRA_MENU_ADD_CALL,
+          createMenuActivityIntent(
+              TelecomAdapter.getAddCallIntent().setPackage(context.getPackageName())));
+    }
+    if (!call.isConferenceCall()) {
+      if (contactInfo.lookupUri != null) {
+        extras.putParcelable(
+            EXTRA_MENU_CONTACT,
+            createMenuActivityIntent(new Intent(Intent.ACTION_VIEW, contactInfo.lookupUri)));
+      } else if (!TextUtils.isEmpty(contactInfo.number)) {
+        extras.putParcelable(
+            EXTRA_MENU_CONTACT,
+            createMenuActivityIntent(
+                IntentUtil.getAddToExistingContactIntent(contactInfo.number)));
+      }
+    }
+    if ((options & MENU_RECORD) != 0) {
+      boolean recording = (options & MENU_RECORDING) != 0;
+      extras.putBoolean(EXTRA_MENU_RECORDING, recording);
+      extras.putParcelable(
+          EXTRA_MENU_RECORD,
+          (options & MENU_RECORD_READY) != 0
+              ? createNotificationPendingIntent(
+                  context, recording ? ACTION_STOP_RECORDING : ACTION_START_RECORDING)
+              : createLaunchPendingIntent(false /* isFullScreen */));
+    }
+    if ((options & MENU_HOLD) != 0) {
+      boolean held = call.getState() == DialerCallState.ONHOLD;
+      extras.putParcelable(
+          EXTRA_MENU_HOLD,
+          createNotificationPendingIntent(context, held ? ACTION_UNHOLD : ACTION_HOLD));
+    }
+    extras.putBoolean(EXTRA_MENU_HELD, call.getState() == DialerCallState.ONHOLD);
+    return extras;
+  }
+
+  private PendingIntent createMenuActivityIntent(Intent intent) {
+    return PendingIntent.getActivity(
+        context,
+        0,
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
   }
 
   private void addMuteAction(Notification.Builder builder, CallAudioState callAudioState) {

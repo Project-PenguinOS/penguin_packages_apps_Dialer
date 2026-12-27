@@ -30,6 +30,7 @@ import androidx.annotation.NonNull;
 import com.android.dialer.common.LogUtil;
 import com.android.dialer.common.concurrent.DialerExecutorComponent;
 import com.android.incallui.call.CallList;
+import com.android.incallui.call.CallRecorder;
 import com.android.incallui.call.DialerCall;
 import com.android.incallui.call.TelecomAdapter;
 
@@ -65,6 +66,11 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
       "com.android.incallui.ACTION_TURN_OFF_SPEAKER";
   public static final String ACTION_MUTE = "com.android.incallui.ACTION_MUTE";
   public static final String ACTION_UNMUTE = "com.android.incallui.ACTION_UNMUTE";
+
+  public static final String ACTION_HOLD = "com.android.incallui.ACTION_HOLD";
+  public static final String ACTION_UNHOLD = "com.android.incallui.ACTION_UNHOLD";
+  public static final String ACTION_START_RECORDING = "com.android.incallui.ACTION_START_RECORDING";
+  public static final String ACTION_STOP_RECORDING = "com.android.incallui.ACTION_STOP_RECORDING";
 
   public static final String ACTION_PULL_EXTERNAL_CALL =
       "com.android.incallui.ACTION_PULL_EXTERNAL_CALL";
@@ -103,6 +109,26 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
       TelecomAdapter.getInstance().mute(true);
     } else if (action.equals(ACTION_UNMUTE)) {
       TelecomAdapter.getInstance().mute(false);
+    } else if (action.equals(ACTION_HOLD)) {
+      DialerCall call = CallList.getInstance().getActiveCall();
+      if (call != null) {
+        call.hold();
+      }
+    } else if (action.equals(ACTION_UNHOLD)) {
+      DialerCall call = CallList.getInstance().getBackgroundCall();
+      if (call != null) {
+        call.unhold();
+      }
+    } else if (action.equals(ACTION_START_RECORDING)) {
+      DialerCall call = CallList.getInstance().getActiveCall();
+      CallRecorder recorder = CallRecorder.getInstance();
+      if (call != null && !recorder.isRecording()) {
+        recorder.startRecording(call.getNumber(), call.getCreationTimeMillis());
+      }
+    } else if (action.equals(ACTION_STOP_RECORDING)) {
+      if (CallRecorder.getInstance().isRecording()) {
+        CallRecorder.getInstance().finishRecording();
+      }
     }
   }
 

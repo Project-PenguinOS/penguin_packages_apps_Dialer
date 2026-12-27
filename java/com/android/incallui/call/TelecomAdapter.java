@@ -117,15 +117,17 @@ public class TelecomAdapter implements InCallServiceListener {
     }
   }
 
+  /** Opens the dialer to add a call, rather than to place a new one. */
+  public static Intent getAddCallIntent() {
+    Intent intent = new Intent(Intent.ACTION_DIAL);
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    intent.putExtra(ADD_CALL_MODE_KEY, true);
+    return intent;
+  }
+
   public void addCall() {
     if (inCallService != null) {
-      Intent intent = new Intent(Intent.ACTION_DIAL);
-      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-
-      // when we request the dialer come up, we also want to inform
-      // it that we're going through the "add call" option from the
-      // InCallScreen / PhoneUtils.
-      intent.putExtra(ADD_CALL_MODE_KEY, true);
+      Intent intent = getAddCallIntent();
       try {
         LogUtil.d("TelecomAdapter.addCall", "Sending the add DialerCall intent");
         inCallService.startActivity(intent);

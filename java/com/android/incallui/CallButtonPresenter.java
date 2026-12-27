@@ -333,6 +333,17 @@ public class CallButtonPresenter
     }
   }
 
+  /** Whether a recording can start without the first-time warning or a permission request. */
+  static boolean canRecordWithoutAsking(Context context) {
+    for (String permission : CallRecorder.REQUIRED_PERMISSIONS) {
+      if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+        return false;
+      }
+    }
+    return PreferenceManager.getDefaultSharedPreferences(context)
+        .getBoolean(KEY_RECORDING_WARNING_PRESENTED, false);
+  }
+
   private boolean hasAllPermissions(String[] permissions) {
     for (String p : permissions) {
       if (context.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
