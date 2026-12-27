@@ -41,6 +41,44 @@ public final class LiquidGlass {
   private static final float DISPERSION = 0.08f;
   private static final float SPECULAR = 0.35f;
 
+  // Same lens as SurfaceFlinger's (renderengine BlurFilter).
+  private static final String LIQUID_LENS_SHADER =
+      "uniform shader content;\n"
+          + "uniform float2 size;\n"
+          + "uniform float radius;\n"
+          + "uniform float bevel;\n"
+          + "uniform float refraction;\n"
+          + "uniform float chromatic;\n"
+          + "half4 main(float2 xy) {\n"
+          + "  float2 hs = size * 0.5;\n"
+          + "  float2 c = xy - hs;\n"
+          + "  float minHalf = max(min(hs.x, hs.y), 0.0);\n"
+          + "  float r = clamp(radius, 0.0, minHalf);\n"
+          + "  float2 k = abs(c) - hs + r;\n"
+          + "  float sd = length(max(k, 0.0)) + min(max(k.x, k.y), 0.0) - r;\n"
+          + "  float h = min(bevel, minHalf * 0.5);\n"
+          + "  half4 base = content.eval(xy);\n"
+          + "  half3 color = base.rgb;\n"
+          + "  if (h >= 1.0 && -sd < h) {\n"
+          + "    float x = clamp(1.0 + min(sd, 0.0) / h, 0.0, 1.0);\n"
+          + "    float bend = 1.0 - sqrt(max(1.0 - x * x, 0.0));\n"
+          + "    float2 q = abs(c) - hs + min(r * 1.5, minHalf);\n"
+          + "    float2 n = (q.x >= 0.0 || q.y >= 0.0)\n"
+          + "        ? normalize(max(q, 0.0) + 0.0001)\n"
+          + "        : (q.x >= q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));\n"
+          + "    n *= float2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);\n"
+          + "    float2 dir = normalize(n + c / max(length(c), 0.001));\n"
+          + "    float disp = min(bend * refraction * h / bevel, minHalf + min(sd, 0.0));\n"
+          + "    float2 at = xy - dir * disp;\n"
+          + "    float2 split = dir * bend * chromatic * 0.3 * h;\n"
+          + "    color = half3(content.eval(at + split).r, content.eval(at).g,\n"
+          + "        content.eval(at - split).b);\n"
+          + "  }\n"
+          + "  half luma = dot(color, half3(0.2126, 0.7152, 0.0722));\n"
+          + "  color = mix(half3(luma), color, 1.5);\n"
+          + "  return half4(clamp(color, half3(0.0), half3(1.0)), base.a);\n"
+          + "}\n";
+
   private static final String BEND_SHADER =
       "uniform shader content;\n"
           + "uniform float2 size;\n"
@@ -226,7 +264,8 @@ public final class LiquidGlass {
                 0.05f,
                 LENS_BLUR_DP
                     * context.getResources().getDisplayMetrics().density
-                    * GlassSettings.blur(context)))
+                    * GlassSettings.blur(context)
+                    * (GlassSettings.lens(context) ? GlassSettings.lensFrost(context) : 1f)))
         .setOverlayColor(GlassSettings.tinted(context, context.getColor(R.color.dialer_glass_tint)));
     view.addOnLayoutChangeListener(
         (v, l, t, r, b, ol, ot, or, ob) -> {
@@ -252,11 +291,22 @@ public final class LiquidGlass {
     try {
       float density = backdrop.getResources().getDisplayMetrics().density;
       float half = Math.min(width, height) / 2f;
+      Context context = backdrop.getContext();
+      if (GlassSettings.lens(context)) {
+        RuntimeShader lens = new RuntimeShader(LIQUID_LENS_SHADER);
+        float bevel = Math.max(1f, GlassSettings.lensDepthDp(context) * density);
+        lens.setFloatUniform("size", width, height);
+        lens.setFloatUniform("radius", half);
+        lens.setFloatUniform("bevel", bevel);
+        lens.setFloatUniform("refraction", GlassSettings.lensBendDp(context) * density);
+        lens.setFloatUniform("chromatic", GlassSettings.lensChroma(context));
+        backdrop.setRenderEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"));
+        return;
+      }
       RuntimeShader shader = new RuntimeShader(BEND_SHADER);
       shader.setFloatUniform("size", width, height);
       shader.setFloatUniform("radius", half);
       shader.setFloatUniform("bezel", Math.min(BEZEL_DP * density, half));
-      Context context = backdrop.getContext();
       shader.setFloatUniform(
           "thickness", THICKNESS_DP * density * GlassSettings.refraction(context));
       shader.setFloatUniform("dispersion", DISPERSION);

@@ -72,6 +72,38 @@ public final class GlassSettings {
     return percent(context, "refraction", 60, 0, 100) / 0.6f;
   }
 
+  /** Penguin Laboratory's Liquid lens, with its values mapped as in SurfaceFlinger. */
+  public static boolean lens(Context context) {
+    return Settings.Secure.getInt(context.getContentResolver(), "penguin_liquid_glass_lens", 0) != 0;
+  }
+
+  /** Depth of the lens rim, in dp. */
+  public static float lensDepthDp(Context context) {
+    return 3f + percent(context, "lens_depth", 50, 0, 100) * 13f;
+  }
+
+  /** How far the rim shifts what is behind it, in dp. */
+  public static float lensBendDp(Context context) {
+    return percent(context, "lens_bend", 60, 0, 100) * 32f;
+  }
+
+  public static float lensChroma(Context context) {
+    return percent(context, "lens_chroma", 12, 0, 100) * 1.2f;
+  }
+
+  /** How frosted the middle of the lens is, 0 clear to 1. */
+  public static float lensFrost(Context context) {
+    return percent(context, "lens_frost", 0, 0, 100);
+  }
+
+  /** Every glass value, so a screen can tell whether they changed since it was built. */
+  public static String signature(Context context) {
+    return isOn(context) + "," + blur(context) + "," + tint(context) + "," + frost(context) + ","
+        + highlight(context) + "," + refraction(context) + "," + lens(context) + ","
+        + lensDepthDp(context) + "," + lensBendDp(context) + "," + lensChroma(context) + ","
+        + lensFrost(context);
+  }
+
   /** [color] with its alpha scaled by frost, then moved towards white or black by tint. */
   public static int tinted(Context context, int color) {
     float frost = frost(context);

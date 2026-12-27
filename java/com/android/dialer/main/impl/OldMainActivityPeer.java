@@ -92,6 +92,7 @@ import com.android.dialer.telecom.TelecomUtil;
 import com.android.dialer.theme.base.Theme;
 import com.android.dialer.theme.base.ThemeComponent;
 import com.android.dialer.util.GlassPanel;
+import com.android.dialer.util.GlassSettings;
 import com.android.dialer.util.LiquidGlass;
 import com.android.dialer.util.PermissionsUtil;
 import com.android.dialer.util.TransactionSafeActivity;
@@ -126,6 +127,9 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
 
   // TODO(calderwoodra): change to AppCompatActivity once new speed dial ships
   private final TransactionSafeActivity activity;
+
+  /** The glass values the screen was built with; it is rebuilt when they change. */
+  private String glassSignature;
 
   // Contacts
   private MainOnContactSelectedListener onContactSelectedListener;
@@ -200,6 +204,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
     activity.setContentView(R.layout.main_activity);
     initUiListeners();
     initLayout(savedInstanceState);
+    glassSignature = GlassSettings.signature(activity);
     SmartDialPrefix.initializeNanpSettings(activity);
 
     activity.setupInsets(activity.findViewById(R.id.root_layout));
@@ -838,6 +843,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
       savedLanguageCode = savedInstanceState.getString(KEY_SAVED_LANGUAGE_CODE);
       searchController.onRestoreInstanceState(savedInstanceState);
       bottomNav.selectTab(savedInstanceState.getInt(KEY_CURRENT_TAB));
+      searchController.restoreKeypadScreen();
     } else {
       onHandleIntent(activity.getIntent());
     }
@@ -976,6 +982,9 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
       bottomNav.setVisibility(View.GONE);
     } else {
       bottomNav.setVisibility(View.VISIBLE);
+    }
+    if (!GlassSettings.signature(activity).equals(glassSignature)) {
+      activity.recreate();
     }
   }
 

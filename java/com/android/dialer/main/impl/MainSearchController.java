@@ -198,15 +198,9 @@ public class MainSearchController implements SearchBarListener {
       return;
     }
 
-    activity.findViewById(R.id.top_view).setVisibility(View.GONE);
-
-    bottomNav.setKeypadActive(true);
-    activity.findViewById(R.id.search_fragment_container).setBackgroundColor(
-        DialerUtils.resolveColor(activity, android.R.attr.colorBackground));
+    showKeypadScreen();
     toolbar.slideUp(false, null);
     toolbar.expand(false, Optional.empty(), /* requestFocus */ false);
-
-    activity.setTitle(R.string.dialpad_activity_title);
 
     FragmentTransaction transaction = activity.getSupportFragmentManager().beginTransaction();
 
@@ -231,6 +225,21 @@ public class MainSearchController implements SearchBarListener {
     transaction.commitNow();
 
     notifyListenersOnSearchOpen();
+  }
+
+  private void showKeypadScreen() {
+    activity.findViewById(R.id.top_view).setVisibility(View.GONE);
+    bottomNav.setKeypadActive(true);
+    activity.findViewById(R.id.search_fragment_container).setBackgroundColor(
+        DialerUtils.resolveColor(activity, android.R.attr.colorBackground));
+    activity.setTitle(R.string.dialpad_activity_title);
+  }
+
+  /** Call after the tab is restored, as selecting a tab brings its own screen back. */
+  public void restoreKeypadScreen() {
+    if (isDialpadVisible()) {
+      showKeypadScreen();
+    }
   }
 
   /**
